@@ -777,17 +777,23 @@ explicitly; =vindauga list= prints which backend answered.
 ** What the backends cannot do
 
 Mirroring is not in either protocol, and the honest answer is more specific
-than a single no. niri has no built-in output mirroring; its documentation
-recommends [[https://github.com/Ferdi265/wl-mirror][wl-mirror]], which copies a screen into a window. Sway, LabWC
-and River expose no native mirror command in their output configuration either,
-and =wlr-output-management= has no mirror request in the protocol. Overlapping
-two outputs at the same coordinates is not a mirror:
-it is an unsupported workaround that produces lost windows and confusing
-workspaces. Wayfire is the exception: its own =wayfire.ini= accepts
-=mode = mirror <output>=, but that is outside the protocol vindauga speaks and
-cannot be applied or reverted with the same guarantees. vindauga therefore does
-not offer a mirror switch. A fullscreen =wl-mirror= window is a useful manual
-presentation surface, but it is a video copy, not a compositor-level clone.
+than a single no. niri's [[https://niri-wm.github.io/niri/Screencasting.html][Screencasting documentation]] says it has no
+built-in output mirroring and recommends
+[[https://github.com/Ferdi265/wl-mirror][wl-mirror]], which copies a screen into a window. Sway's
+[[https://github.com/swaywm/sway/issues/8644][output-mirroring request]] is still open; a LabWC maintainer
+[[https://github.com/labwc/labwc/issues/3435][confirms]] that native mirroring is not supported by wlroots and therefore not
+by LabWC. River configures outputs through the same protocol and has no
+separate mirror command. =wlr-output-management= itself has no mirror request
+([[https://github.com/swaywm/wlr-protocols/issues/101][issue #101]]). Overlapping
+two outputs at the same coordinates is not a mirror; it asks for two independent
+outputs on top of each other, which is not a supported arrangement. Wayfire is
+the exception: its own =wayfire.ini= accepts a line such as “mode = mirror
+eDP-1” — see
+[[https://github.com/WayfireWM/wayfire-wiki/blob/master/Configuration.md#output][Wayfire's output configuration]] — but that is outside the protocol vindauga
+speaks and cannot be applied or reverted with the same guarantees. vindauga
+therefore does not offer a mirror switch. A fullscreen =wl-mirror= window is a
+useful manual presentation surface, but it is a video copy, not a
+compositor-level clone.
 
 Primary displays are a related gap: neither protocol has one, so the origin
 display at (0, 0) is the thing the interface can actually promise.
@@ -944,6 +950,12 @@ the spec, the Debian rules, the PKGBUILD and the Void template together.
 =scripts/release.sh check= keeps the version in =Cargo.toml=, the package
 recipes and the tag in agreement; =scripts/distro-build.sh= proves the recipes
 in their own distributions.
+
+A tag is cut before its own GitHub archive exists, so the checksum lines in a
+tag archive's Arch and Void recipes can name the previous archive. The versions
+on =main= are updated as soon as the release archive is available; if you build
+from a tag tarball, refresh the checksums with =updpkgsums= or =xgensum -i
+vindauga=, or copy those two recipes from =main=.
 
 * Acknowledgements
 
