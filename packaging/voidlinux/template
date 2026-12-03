@@ -8,10 +8,9 @@
 # Wayland client libraries and nothing else.  It configures a compositor
 # through niri's IPC or wlr-output-management and never starts a daemon.
 #
-# Copy this file to void-packages/srcpkgs/vindauga/template, fill the checksum
-# with `xgensum -i vindauga`, then `./xbps-src pkg vindauga`.  A template cannot
-# hold the checksum of the archive that would contain it, so it stays empty
-# until the release that ships this directory is tagged.
+# Copy this file to void-packages/srcpkgs/vindauga/template, then
+# `./xbps-src pkg vindauga`.  The checksum is the published GitHub tag archive;
+# `xgensum -i vindauga` refreshes it if the tag is ever re-cut.
 pkgname=vindauga
 version=0.3.0
 revision=1
@@ -25,7 +24,7 @@ license="MIT"
 homepage="https://github.com/jjba23/vindauga"
 changelog="https://raw.githubusercontent.com/jjba23/vindauga/trunk/NEWS.org"
 distfiles="${homepage}/archive/refs/tags/v${version}.tar.gz"
-checksum=
+checksum=0556586d93b2b004c8419e9e102a9446f7253d7739c421861e1f9c7256e519a0
 
 do_install() {
 	# scripts/install.sh stages the binary, the (vindauga config) settings

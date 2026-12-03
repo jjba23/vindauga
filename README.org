@@ -370,8 +370,7 @@ beside the PKGBUILD.
 #+begin_src sh
 mkdir -p /tmp/vindauga-arch && cp packaging/arch/PKGBUILD /tmp/vindauga-arch/
 cd /tmp/vindauga-arch
-updpkgsums          # fills the checksum of the release tarball
-makepkg -si         # build, then install with pacman
+makepkg -si         # verifies the pinned tag archive, builds, installs
 #+end_src
 
 The PKGBUILD names the release it packages, and =scripts/release.sh check=
@@ -379,14 +378,13 @@ refuses one where it and =Cargo.toml= disagree.
 
 ** Void Linux
 
-=packaging/voidlinux/template= is an =xbps-src= recipe.  Copy it into a checkout
-of [[https://github.com/void-linux/void-packages][void-packages]], fill the
-checksum, and build:
+=packaging/voidlinux/template= is an =xbps-src= recipe with the published tag
+archive pinned.  Copy it into a checkout of
+[[https://github.com/void-linux/void-packages][void-packages]] and build:
 
 #+begin_src sh
 cp packaging/voidlinux/template ~/void-packages/srcpkgs/vindauga/template
 cd ~/void-packages
-xgensum -i vindauga          # writes the checksum of the release tarball
 ./xbps-src pkg vindauga
 xi -f vindauga               # as root; or xbps-install from the built repository
 #+end_src
