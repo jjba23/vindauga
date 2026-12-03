@@ -1169,6 +1169,9 @@ impl App {
 
     fn apply(self: &Rc<Self>) {
         self.cancel_auto_apply();
+        // A second Apply starts a new transaction; the previous countdown is
+        // stale and must not later revert the new attempt's saved layout.
+        self.banner.stop_timer();
 
         let layout = self.editor.borrow().resolved_layout();
         let before = self.current_layout();
