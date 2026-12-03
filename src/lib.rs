@@ -20,6 +20,7 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod autostart;
 pub mod backend;
 pub mod editor;
 pub mod guile;

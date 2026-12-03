@@ -2,6 +2,29 @@
 #+author: Josep Bigorra
 #+language: en
 
+* 0.2.0 — 2026-12-03
+
+Settings now come back by themselves after a restart.
+
+** Startup
+- *Restore my layout at login* on the Options page installs and enables a
+  systemd user service for =graphical-session.target=, or an XDG autostart entry
+  on a session without a systemd user manager.
+- =vindauga autostart [status|enable|disable]= does the same from a script, with
+  =--json= and =--dry-run=.
+- =vindauga restore --if-present= succeeds quietly when nothing has been saved,
+  so a fresh account's login service is not a failed unit.  The service uses it.
+- Enabling is idempotent and removes the other form, so a session never runs
+  restore twice.  Disabling leaves =layout.json= in place.
+
+** Displays
+- *Default for display* returns a panel to the resolution and refresh rate it
+  reports as preferred, alongside the existing *Show all resolutions* switch.
+
+** Documentation
+- README explains the login service, its two forms, how to inspect it, and what
+  to do on a session that has its own startup mechanism.
+
 * 0.1.0 — 2026-12-03
 
 The first release.

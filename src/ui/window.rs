@@ -31,6 +31,7 @@ use crate::Output;
 use crate::Settings;
 use crate::Theme;
 use crate::VERSION;
+use crate::autostart;
 use crate::backend::{Backend, Kind};
 use crate::editor::{Editor, SCALE_PRESETS};
 use crate::model::{Layout, Mode, Transform, Vrr};
@@ -1644,6 +1645,35 @@ impl App {
         });
         body.append(&row("Refresh rate", None, &refresh));
 
+        let preferred = output.modes.iter().find(|mode| mode.preferred).cloned();
+        let recommended = gtk::Button::with_label("Use recommended");
+
+        recommended.add_css_class("pill");
+        recommended.set_sensitive(preferred.is_some());
+        recommended.set_tooltip_text(Some(
+            "Choose the resolution and rate the panel reports as preferred",
+        ));
+
+        let weak = Rc::downgrade(self);
+        let connector = output.connector.clone();
+        let preferred_mode = preferred.clone();
+
+        recommended.connect_clicked(move |_| {
+            let Some(mode) = preferred_mode.clone() else {
+                return;
+            };
+
+            if let Some(app) = weak.upgrade() {
+                app.editor.borrow_mut().set_mode(&connector, mode);
+                app.touched();
+            }
+        });
+        body.append(&row(
+            "Default for display",
+            Some("Return to the mode the panel itself recommends."),
+            &recommended,
+        ));
+
         let show = gtk::Switch::new();
         let weak = Rc::downgrade(self);
 
@@ -2379,6 +2409,66 @@ impl App {
             &show,
         ));
         self.options.append(&behaviour);
+
+        let (startup_card, body) = titled_card(
+            "Startup",
+            Some("Restore the last kept arrangement when this graphical session starts."),
+        );
+        let current = autostart::status();
+        let restore = gtk::Switch::new();
+        let startup_detail = wrapped(&current.describe(), "row-subtitle");
+
+        restore.set_active(current.enabled);
+        restore.set_tooltip_text(Some("Install a login restore for this user"));
+        startup_detail.set_margin_top(4);
+        body.append(&row(
+            "Restore my layout at login",
+            Some("Uses a systemd user service when available, or the session's autostart folder."),
+            &restore,
+        ));
+        body.append(&startup_detail);
+
+        let weak = Rc::downgrade(self);
+        let detail = startup_detail.clone();
+
+        restore.connect_state_set(move |_, wanted| {
+            let Some(app) = weak.upgrade() else {
+                return glib::Propagation::Stop;
+            };
+            let executable = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("vindauga"));
+            let result = if wanted {
+                autostart::enable(&executable, false)
+            } else {
+                autostart::disable(false)
+            };
+
+            match result {
+                Ok(status) => {
+                    detail.set_text(&status.describe());
+                    app.set_banner(
+                        BannerKind::Info,
+                        if wanted {
+                            "Restore at login is on.  The last kept arrangement will be applied when the session starts."
+                        } else {
+                            "Restore at login is off.  The saved layout is kept for a manual restore."
+                        },
+                        false,
+                        false,
+                    );
+                    glib::Propagation::Proceed
+                }
+                Err(error) => {
+                    app.set_banner(
+                        BannerKind::Error,
+                        &format!("Could not change login restore: {error}"),
+                        false,
+                        false,
+                    );
+                    glib::Propagation::Stop
+                }
+            }
+        });
+        self.options.append(&startup_card);
 
         let (session, body) = titled_card("Session", Some("What this program is talking to."));
         let (backend, features) = {

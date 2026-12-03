@@ -34,6 +34,7 @@ Usage:
   vindauga apply [PROFILE]           apply a profile from settings.scm
   vindauga save                      save the arrangement on screen
   vindauga restore [PROFILE]         restore a saved arrangement or profile
+  vindauga autostart [ACTION]        restore at login: status, enable or disable
   vindauga identify                  put a number on every display
   vindauga profiles                  list the profiles in settings.scm
   vindauga config                    print the effective settings
@@ -45,9 +46,15 @@ Options:
   --dry-run, -n         print what would be applied, without applying it
   --name NAME           the name for dump or save (default: captured)
   --profile NAME        the profile for apply or restore
+  --if-present          restore succeeds quietly when nothing is saved
   --print-config        the same as `vindauga config`
   -h, --help            this page
   -V, --version         the version
+
+Autostart actions:
+  status (default)      show whether login restore is installed
+  enable                install and enable it for this user
+  disable               remove it
 
 Examples:
   vindauga                          arrange on screen and press Apply
@@ -68,8 +75,27 @@ enum Command {
     Identify,
     Profiles,
     Config,
+    Autostart,
     Help,
     Version,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AutostartAction {
+    Status,
+    Enable,
+    Disable,
+}
+
+impl AutostartAction {
+    fn parse(text: &str) -> Option<Self> {
+        match text {
+            "status" | "show" => Some(Self::Status),
+            "enable" | "on" | "install" => Some(Self::Enable),
+            "disable" | "off" | "remove" => Some(Self::Disable),
+            _ => None,
+        }
+    }
 }
 
 struct Options {
@@ -77,9 +103,11 @@ struct Options {
     backend: Option<Kind>,
     json: bool,
     dry_run: bool,
+    if_present: bool,
     print_config: bool,
     name: Option<String>,
     profile: Option<String>,
+    autostart: Option<AutostartAction>,
     command: Command,
 }
 
@@ -200,6 +228,23 @@ fn run() -> Result<glib::ExitCode, String> {
                 .clone()
                 .unwrap_or_else(settings::default_config_path);
             let settings = command_settings(&path)?;
+
+            // A login service must not fail just because a fresh account has
+            // nothing saved.  Check that before opening the compositor socket:
+            // on a slow login the socket may not be there yet either.
+            if options.if_present
+                && options.profile.is_none()
+                && settings.default_profile.is_none()
+                && SavedLayout::load().is_none()
+            {
+                println!(
+                    "Nothing is saved at {} yet; leaving the displays as they are.",
+                    layout_path().display()
+                );
+
+                return Ok(glib::ExitCode::SUCCESS);
+            }
+
             let mut backend = open_backend(options.backend)?;
 
             restore(
@@ -207,7 +252,35 @@ fn run() -> Result<glib::ExitCode, String> {
                 &mut *backend,
                 options.profile.as_deref(),
                 options.dry_run,
+                options.if_present,
             )?;
+
+            Ok(glib::ExitCode::SUCCESS)
+        }
+        Command::Autostart => {
+            let action = options.autostart.unwrap_or(AutostartAction::Status);
+            let executable = std::env::current_exe()
+                .map_err(|error| format!("could not find this executable: {error}"))?;
+
+            match action {
+                AutostartAction::Status => {
+                    print_autostart(&vindauga::autostart::status(), options.json);
+                }
+                AutostartAction::Enable => {
+                    let status = vindauga::autostart::enable(&executable, options.dry_run)?;
+
+                    if !options.dry_run {
+                        print_autostart(&status, options.json);
+                    }
+                }
+                AutostartAction::Disable => {
+                    let status = vindauga::autostart::disable(options.dry_run)?;
+
+                    if !options.dry_run {
+                        print_autostart(&status, options.json);
+                    }
+                }
+            }
 
             Ok(glib::ExitCode::SUCCESS)
         }
@@ -249,9 +322,11 @@ fn parse() -> Result<Options, String> {
         backend: None,
         json: false,
         dry_run: false,
+        if_present: false,
         print_config: false,
         name: None,
         profile: None,
+        autostart: None,
         command: Command::Ui,
     };
     let mut command: Option<Command> = None;
@@ -295,6 +370,7 @@ fn parse() -> Result<Options, String> {
             "--profile" => options.profile = Some(value(&mut arguments, "--profile")?),
             "--json" => options.json = true,
             "--dry-run" | "-n" => options.dry_run = true,
+            "--if-present" => options.if_present = true,
             "--print-config" => options.print_config = true,
             "-h" | "--help" => set_command(&mut command, Command::Help)?,
             "-V" | "--version" => set_command(&mut command, Command::Version)?,
@@ -307,15 +383,24 @@ fn parse() -> Result<Options, String> {
             "identify" | "id" => set_command(&mut command, Command::Identify)?,
             "profiles" => set_command(&mut command, Command::Profiles)?,
             "config" => set_command(&mut command, Command::Config)?,
+            "autostart" | "startup" => set_command(&mut command, Command::Autostart)?,
             other if other.starts_with('-') => {
                 return Err(format!("unknown option “{other}”.  Try “vindauga --help”."));
             }
             other => {
                 let profile_command =
                     matches!(command, Some(Command::Apply) | Some(Command::Restore));
+                let autostart_command = matches!(command, Some(Command::Autostart));
 
                 if profile_command && options.profile.is_none() {
                     options.profile = Some(other.to_owned());
+                } else if autostart_command && options.autostart.is_none() {
+                    options.autostart = Some(AutostartAction::parse(other).ok_or_else(|| {
+                        format!(
+                            "unknown autostart action “{other}”.  Use “status”, “enable” or \
+                             “disable”."
+                        )
+                    })?);
                 } else if command.is_none() {
                     return Err(format!(
                         "unknown command “{other}”.  Try “vindauga --help”."
@@ -551,6 +636,7 @@ fn restore(
     backend: &mut dyn Backend,
     requested: Option<&str>,
     dry: bool,
+    if_present: bool,
 ) -> Result<(), String> {
     if let Some(name) = requested {
         return apply_profile(settings, backend, Some(name), dry);
@@ -560,13 +646,24 @@ fn restore(
         return apply_profile(settings, backend, Some(name), dry);
     }
 
-    let saved = SavedLayout::load().ok_or_else(|| {
-        format!(
-            "nothing is saved at {}.  Arrange the displays, press Apply, and run \
-             “vindauga save” once to keep the arrangement for the next login.",
-            layout_path().display()
-        )
-    })?;
+    let saved = match SavedLayout::load() {
+        Some(saved) => saved,
+        None if if_present => {
+            println!(
+                "Nothing is saved at {} yet; leaving the displays as they are.",
+                layout_path().display()
+            );
+
+            return Ok(());
+        }
+        None => {
+            return Err(format!(
+                "nothing is saved at {}.  Arrange the displays, press Apply, and run \
+                 “vindauga save” once to keep the arrangement for the next login.",
+                layout_path().display()
+            ));
+        }
+    };
     let outputs = backend.outputs().map_err(|error| error.to_string())?;
     let mut layout = Layout::new();
 
@@ -577,6 +674,15 @@ fn restore(
     }
 
     if layout.is_empty() {
+        if if_present {
+            println!(
+                "The arrangement saved at {} names no connected display; leaving the displays as they are.",
+                layout_path().display()
+            );
+
+            return Ok(());
+        }
+
         return Err(format!(
             "the arrangement saved at {} does not name any connected display",
             layout_path().display()
@@ -622,6 +728,27 @@ fn remember_layout(backend: &dyn Backend, layout: &Layout) {
 
     if let Err(error) = saved.save() {
         eprintln!("vindauga: {error}");
+    }
+}
+
+fn print_autostart(status: &vindauga::autostart::Status, json: bool) {
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "enabled": status.enabled,
+                "method": status.method.label(),
+                "path": status.path,
+            })
+        );
+
+        return;
+    }
+
+    println!("Restore at login: {}", status.describe());
+
+    if !status.enabled {
+        println!("Run “vindauga autostart enable” to install it.");
     }
 }
 

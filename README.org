@@ -5,7 +5,7 @@
 #+language: en
 #+options: toc:nil num:nil
 
-[[./badges/version-0.1.0.svg]] [[./badges/license-mit.svg]] [[./badges/rust-1.92+.svg]] [[./badges/gtk-4.16+.svg]] [[./badges/guile-3.0.svg]] [[./badges/guix-guix-scm.svg]] [[./badges/nix-default-nix.svg]] [[./badges/cargo-test.svg]]
+[[./badges/version-0.2.0.svg]] [[./badges/license-mit.svg]] [[./badges/rust-1.92+.svg]] [[./badges/gtk-4.16+.svg]] [[./badges/guile-3.0.svg]] [[./badges/guix-guix-scm.svg]] [[./badges/nix-default-nix.svg]] [[./badges/cargo-test.svg]]
 
 #+attr_html: :width 132
 [[file:assets/vindauga-logo.svg]]
@@ -33,6 +33,7 @@ does its own reading and writing, and every Apply can be taken back.
 | *Who it is for*       | niri, LabWC, Sway, River and Wayfire users               |
 | *Why you want it*     | drag-and-drop arrangement, every mode and rate, Scheme profiles, and a Keep/Revert guard on every change |
 | *How to start it*     | =vindauga= — the window, with no arguments              |
+| *How to keep it*      | *Options → Startup* or =vindauga autostart enable=      |
 | *How to change it*    | write =~/.config/vindauga/settings.scm=, or use the window |
 
 MIT licensed · Rust 1.92+ · GTK 4.16+ · GNU Guile 3.0 · packaged for Guix and Nix.
@@ -75,8 +76,9 @@ actually do. This is where vindauga stands today:
 | Feature                         | vindauga                                                        |
 |---------------------------------+-----------------------------------------------------------------|
 | Arrange displays by dragging    | Yes — snap to edges, origin and grid; row/column arrangements    |
-| Resolution                      | Every mode the panel reports, with the preferred one marked      |
+| Resolution                      | Every mode the panel reports, with the preferred one marked; *Use recommended* returns to it |
 | “Show all resolutions”          | Yes — low modes are hidden until asked for, as on macOS          |
+| Restore the arrangement at login | Yes — a systemd user service, or the session's XDG autostart     |
 | Refresh rate                    | Every rate at the chosen resolution, fastest first               |
 | Scaling                         | 100/125/150/175/200 % buttons and a custom 0.5–4× slider         |
 | Rotation                        | 0°, 90°, 180°, 270°                                              |
@@ -113,6 +115,8 @@ does nothing, because a settings window that lies is worse than one that explain
 - Every resolution the output reports, grouped and marked with the panel's
   preferred mode; *Show all resolutions* brings 640 × 480 and its neighbours back.
 - Every refresh rate at the chosen resolution, with the preferred rate marked.
+- *Default for display* puts that panel back on the mode it recommends, without
+  hunting through the list.
 - Scale presets and a continuous slider, with the resulting logical size shown
   live (“Looks like 1880 × 1253”).
 - Rotation at quarter turns and a horizontal reflection that keeps the rotation.
@@ -148,9 +152,21 @@ does nothing, because a settings window that lies is worse than one that explain
 - =#:confirm-seconds 0= keeps every layout at once; the window's Options page can
   change the countdown without editing the file.
 
+** Startup and remembering
+- The last arrangement that was applied lives in =layout.json=; =vindauga
+  restore= puts it back without opening a window.
+- One switch on the Options page — *Restore my layout at login* — installs a
+  systemd user service (or an XDG autostart entry where there is no systemd user
+  manager), so a reboot lands on the same desk.
+- The same switch is =vindauga autostart enable=, =disable= and =status=, which
+  is what an installer or a script should call.  Enabling names the running
+  executable, so install vindauga to a stable path before turning it on.
+- =restore --if-present= exits quietly when nothing has been saved yet, which is
+  what the login service runs on a fresh account.
+
 ** Command line
-- =list=, =dump=, =apply=, =save=, =restore=, =identify=, =profiles= and
-  =config=, with =--json= where a machine wants to read the answer.
+- =list=, =dump=, =apply=, =save=, =restore=, =autostart=, =identify=,
+  =profiles= and =config=, with =--json= where a machine wants to read the answer.
 - =--dry-run= prints what would be applied and changes nothing, which is what a
   login script should use while it is being written.
 - =--backend niri= or =--backend wlr= overrides detection.
@@ -252,6 +268,7 @@ vindauga identify        # which screen is which
 vindauga dump            # the current arrangement as a Scheme profile
 vindauga apply desk      # apply the profile called desk
 vindauga restore         # what the last Apply saved, at login
+vindauga autostart enable # do that automatically at login
 #+end_src
 
 In the window: pick a display from the list or the canvas, change its mode,
@@ -273,6 +290,7 @@ vindauga [options] [command]
 | =vindauga apply NAME=  | apply a profile from settings; without a name, the default or the first declared |
 | =vindauga save=        | save the arrangement on screen to =layout.json=                  |
 | =vindauga restore=     | apply a named profile, the default profile, or the saved layout |
+| =vindauga autostart=   | show whether login restore is installed; =enable= or =disable= it |
 | =vindauga identify=    | number every enabled display                                    |
 | =vindauga profiles=    | list the declared profiles                                      |
 | =vindauga config=      | print the effective settings                                    |
@@ -285,6 +303,7 @@ vindauga [options] [command]
 | =--dry-run=, =-n=   | print what would be applied, without applying it                  |
 | =--name NAME=       | the name =dump= or =save= gives the layout (default =captured=)   |
 | =--profile NAME=    | the profile for =apply= or =restore=                              |
+| =--if-present=      | =restore= succeeds quietly when nothing has been saved            |
 | =--print-config=    | the same as =vindauga config=                                     |
 | =-h=, =--help=      | the help page                                                     |
 | =-V=, =--version=   | the version                                                       |
@@ -293,6 +312,7 @@ Exit status is 0 on success and 1 on a failure that has a message on stderr. A
 settings file that cannot be read is not an error for the window, which opens
 with the defaults and a banner; commands that need the file (=config=,
 =profiles=, =apply= and =restore=) fail with the Scheme error instead.
+=vindauga autostart status= is available even when no settings file exists.
 
 * Configuration
 
@@ -448,20 +468,35 @@ protocols either; those belong to the compositor or to the display itself.
 Open the Options page to change the countdown; =#:confirm-seconds 0= skips the
 countdown and keeps a layout immediately.
 
-To put the last saved arrangement back at login, add a line to the session's
-autostart:
+To put the last saved arrangement back at login, open *Options → Startup* and
+switch on *Restore my layout at login*, or run:
 
 #+begin_src sh
-# niri: ~/.config/niri/config.kdl
-spawn-at-startup "vindauga" "restore"
-
-# LabWC: ~/.config/labwc/autostart
-vindauga restore &
+vindauga autostart enable
+vindauga autostart status
 #+end_src
+
+When a systemd user manager is available, that writes
+=~/.config/systemd/user/vindauga-restore.service=, enables it for
+=graphical-session.target=, and reloads the user manager.  The service starts
+after the graphical session exists, so the compositor and its socket are ready
+when =vindauga restore --if-present= runs.  Without systemd it writes
+=~/.config/autostart/vindauga-restore.desktop= instead.  =disable= removes both
+and leaves =layout.json= alone, and =-n= or =--dry-run= prints what would be
+written without changing anything.
 
 =vindauga restore= with no name prefers =#:default-profile= when the file sets
 one, and otherwise applies the arrangement in =layout.json=. Use
 =vindauga restore --dry-run= first; it prints the layout and changes nothing.
+If the session already has its own startup mechanism, the equivalent is:
+
+#+begin_src sh
+# niri: ~/.config/niri/config.kdl
+spawn-at-startup "vindauga" "restore" "--if-present"
+
+# LabWC: ~/.config/labwc/autostart
+vindauga restore --if-present &
+#+end_src
 
 * Troubleshooting
 
@@ -524,6 +559,7 @@ The source is arranged around the same boundary:
 | =src/settings.rs=       | the Scheme file, and profiles as Scheme again               |
 | =src/ui/=               | the window, the canvas, the palette and the stylesheet      |
 | =src/identify.rs=       | the number overlays                                         |
+| =src/autostart.rs=      | the login service, its XDG fallback and their files         |
 | =scheme/vindauga/=      | the =(vindauga config)= language                           |
 
 * Licence
