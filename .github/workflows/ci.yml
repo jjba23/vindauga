@@ -31,7 +31,11 @@ jobs:
       - name: Install the toolchain
         run: |
           pacman -Syu --noconfirm --needed \
-            git rust pkgconf gtk4 gtk4-layer-shell guile wayland sway
+            git rust pkgconf gtk4 gtk4-layer-shell guile wayland sway libcap
+          # Arch gives sway cap_sys_nice.  The job container does not put that
+          # capability in its bounding set, so exec fails with EPERM.  Headless
+          # Sway does not need it.
+          setcap -r /usr/bin/sway
 
       - name: Check out
         uses: actions/checkout@v4
