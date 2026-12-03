@@ -5,7 +5,7 @@
 
 [package]
 name = "vindauga"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.92"
 license = "MIT"
@@ -27,6 +27,9 @@ name = "vindauga"
 path = "src/main.rs"
 
 [dependencies]
+# The canvas can read a grim capture into a Cairo surface.  gtk re-exports the
+# same cairo crate; naming it here turns on its PNG loader.
+cairo-rs = { version = "0.22", features = ["png"] }
 gtk = { package = "gtk4", version = "0.11.5", features = ["v4_16"] }
 gtk4-layer-shell = "0.8.1"
 libc = "0.2"

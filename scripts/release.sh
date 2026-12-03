@@ -33,6 +33,10 @@ project() { printf 'vindauga'; }
 cargo_version() { sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1; }
 nix_version() { sed -n 's/^  version = "\([^"]*\)";/\1/p' default.nix | head -n 1; }
 guix_version() { sed -n 's/^    (version "\([^"]*\)")/\1/p' guix.scm | head -n 1; }
+arch_version() { sed -n 's/^pkgver=//p' packaging/arch/PKGBUILD | head -n 1; }
+spec_version() { sed -n 's/^Version: *//p' packaging/opensuse/vindauga.spec | head -n 1; }
+void_version() { sed -n 's/^version=//p' packaging/voidlinux/template | head -n 1; }
+debian_version() { sed -n '1s/^vindauga (\([^)]*\)).*/\1/p' packaging/debian/changelog | sed 's/-[0-9][0-9]*$//'; }
 current_version() { cargo_version; }
 
 check_version() {
@@ -45,6 +49,14 @@ check_version() {
   [[ "$actual" == "$expected" ]] || die "default.nix is '$actual', expected '$expected'"
   actual=$(guix_version)
   [[ "$actual" == "$expected" ]] || die "guix.scm is '$actual', expected '$expected'"
+  actual=$(arch_version)
+  [[ "$actual" == "$expected" ]] || die "packaging/arch/PKGBUILD is '$actual', expected '$expected'"
+  actual=$(spec_version)
+  [[ "$actual" == "$expected" ]] || die "packaging/opensuse/vindauga.spec is '$actual', expected '$expected'"
+  actual=$(void_version)
+  [[ "$actual" == "$expected" ]] || die "packaging/voidlinux/template is '$actual', expected '$expected'"
+  actual=$(debian_version)
+  [[ "$actual" == "$expected" ]] || die "packaging/debian/changelog is '$actual', expected '$expected'"
 }
 
 check_clean() { [[ -z "$(git status --porcelain)" ]] || die "the worktree is not clean"; }
@@ -59,6 +71,22 @@ update_version() {
   sed -i "0,/^version = \"[^\"]*\"/s//version = \"${version}\"/" Cargo.toml
   sed -i "s/^  version = \"[^\"]*\";/  version = \"${version}\";/" default.nix
   sed -i "s/^    (version \"[^\"]*\")/    (version \"${version}\")/" guix.scm
+  sed -i "s/^pkgver=.*/pkgver=${version}/" packaging/arch/PKGBUILD
+  sed -i "s/^Version:.*/Version:        ${version}/" packaging/opensuse/vindauga.spec
+  sed -i "s/^version=.*/version=${version}/" packaging/voidlinux/template
+  # A Debian changelog entry is prose, not a field: add the release's own entry
+  # when set-version makes the top one stale, and leave an existing entry alone.
+  if [[ $(debian_version) != "$version" ]]; then
+    local date
+    date=$(LC_ALL=C date -R)
+    {
+      printf 'vindauga (%s-1) unstable; urgency=medium\n\n' "$version"
+      printf '  * New upstream release.\n\n'
+      printf ' -- Josep Bigorra <jjbigorra@gmail.com>  %s\n\n' "$date"
+      cat packaging/debian/changelog
+    } >packaging/debian/changelog.new
+    mv packaging/debian/changelog.new packaging/debian/changelog
+  fi
   # Cargo.lock records the published version of this crate, and --locked
   # refuses a stale one: refresh it here so the release tag builds.
   cargo update --workspace --offline --quiet

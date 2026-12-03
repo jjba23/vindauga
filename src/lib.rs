@@ -27,6 +27,7 @@ pub mod guile;
 pub mod identify;
 pub mod layout;
 pub mod model;
+pub mod preview;
 pub mod settings;
 pub mod state;
 pub mod ui;

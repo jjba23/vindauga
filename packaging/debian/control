@@ -1,0 +1,32 @@
+Source: vindauga
+Section: x11
+Priority: optional
+Maintainer: Josep Bigorra <jjbigorra@gmail.com>
+Build-Depends: debhelper-compat (= 13),
+               cargo,
+               rustc,
+               pkg-config,
+               libcairo2-dev,
+               libgtk-4-dev,
+               libgtk4-layer-shell-dev,
+               guile-3.0-dev,
+               libwayland-dev,
+               libglib2.0-dev
+Standards-Version: 4.6.2
+Homepage: https://github.com/jjba23/vindauga
+Rules-Requires-Root: no
+
+Package: vindauga
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, guile-3.0, hicolor-icon-theme
+Recommends: grim
+Description: display configuration studio for Wayland desktops
+ vindauga arranges, scales, rotates and mode-sets the displays of a Wayland
+ desktop.  It talks to niri's IPC or to wlr-output-management, so LabWC, Sway,
+ River and Wayfire work too, and it reads its own Scheme settings with libguile:
+ named profiles, a dark or light palette, and an accent of your choosing.
+ .
+ Every applied arrangement can be kept or reverted, and the arrangement on
+ screen can be copied back out as a Scheme profile.  Apply is the only operation
+ that changes a compositor; a Keep/Revert countdown restores the previous
+ arrangement if nobody keeps the new one.

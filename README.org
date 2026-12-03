@@ -5,7 +5,7 @@
 #+language: en
 #+options: toc:nil num:nil
 
-[[./badges/version-0.2.0.svg]] [[./badges/license-mit.svg]] [[./badges/rust-1.92+.svg]] [[./badges/gtk-4.16+.svg]] [[./badges/guile-3.0.svg]] [[./badges/guix-guix-scm.svg]] [[./badges/nix-default-nix.svg]] [[./badges/cargo-test.svg]]
+[[./badges/version-0.3.0.svg]] [[./badges/license-mit.svg]] [[./badges/rust-1.92+.svg]] [[./badges/gtk-4.16+.svg]] [[./badges/guile-3.0.svg]] [[./badges/guix-guix-scm.svg]] [[./badges/nix-default-nix.svg]] [[./badges/cargo-test.svg]]
 
 #+attr_html: :width 132
 [[file:assets/vindauga-logo.svg]]
@@ -14,8 +14,9 @@
 
 **vindauga** (Old Norse, "window") arranges, scales, rotates and mode-sets the
 monitors of a Wayland desktop from one window, and writes the result back through
-the compositor's own protocol. Drag a screen where it belongs, pick the mode it
-should run, and press *Apply*. It works on [[https://github.com/YaLTeR/niri][niri]] and on every compositor that speaks
+the compositor's own protocol. Drag a screen where it belongs, zoom in for a
+precise edge, pick the mode it should run, and press *Apply*. It works on
+[[https://github.com/YaLTeR/niri][niri]] and on every compositor that speaks
 =wlr-output-management= — LabWC, Sway, River and Wayfire among them — and it is
 configured by its own Scheme file, which it evaluates in-process with libguile.
 
@@ -31,12 +32,12 @@ does its own reading and writing, and every Apply can be taken back.
 |-----------------------+---------------------------------------------------------|
 | *What it is*          | a display configuration studio for Wayland              |
 | *Who it is for*       | niri, LabWC, Sway, River and Wayfire users               |
-| *Why you want it*     | drag-and-drop arrangement, every mode and rate, Scheme profiles, and a Keep/Revert guard on every change |
+| *Why you want it*     | drag-and-drop arrangement, zoom and pan, every mode and rate, screen previews, Scheme profiles, and a Keep/Revert guard on every change |
 | *How to start it*     | =vindauga= — the window, with no arguments              |
 | *How to keep it*      | press *Keep* after Apply; *Options → Startup* can turn it off |
 | *How to change it*    | write =~/.config/vindauga/settings.scm=, or use the window |
 
-MIT licensed · Rust 1.92+ · GTK 4.16+ · GNU Guile 3.0 · packaged for Guix and Nix.
+MIT licensed · Rust 1.92+ · GTK 4.16+ · GNU Guile 3.0 · packaged for Guix, Nix, Debian, Ubuntu, Fedora, openSUSE, Arch and Void Linux.
 
 #+toc: headlines 2
 
@@ -52,7 +53,8 @@ and disappear when you log into another session. vindauga is a program:
 - **The arrangement is the interface.** Displays are rectangles on a canvas at
   their real relative sizes. Dragging one snaps its edges to its neighbours and
   to the origin, keeps it off the grid you choose, and refuses to leave two
-  screens on top of each other.
+  screens on top of each other. Zoom in with the buttons or Ctrl+scroll, pan
+  with the middle button, and hold Shift for free placement.
 - **It is configured in a real language.** Your settings file is Scheme, not
   JSON with comments. Profiles are named arrangements; a profile can turn a
   laptop panel off and put a dock's two screens back without touching anything
@@ -67,6 +69,36 @@ and disappear when you log into another session. vindauga is a program:
   choose, display cards, a Cairo arrangement canvas that draws the same layout
   the compositor will receive, and an Identify overlay that numbers the screens
   in front of you.
+
+* Feature parity with wdisplays
+
+[[https://github.com/MichaelAquilina/wdisplays][wdisplays]] is the GTK3 reference
+for arranging a wlroots desktop.  vindauga covers its working surface — the
+drag-and-drop canvas, the zoomable view, the whole right-hand sheet and all
+three of its menu options — and adds the parts wdisplays leaves to another
+program: profiles, a saved layout, and a guard on every change.
+
+| Feature                         | vindauga                                                        |
+|---------------------------------+-----------------------------------------------------------------|
+| Drag, snap, settle overlaps     | Yes — and *Shift* bypasses snapping, as in wdisplays             |
+| Middle-button pan                | Yes                                                              |
+| Zoom buttons and Ctrl+scroll     | Yes — 20 %–800 %, with *Fit* and *Ctrl+0*                         |
+| Position, size and refresh      | Yes — every reported mode and rate, plus exact coordinates       |
+| DPI scale, rotation, flip       | Yes — 0.5–4×, quarter turns, horizontal reflection               |
+| Enable and disable a display    | Yes — its settings are kept while it is off                      |
+| Overlay screen names            | Yes — the *Names* toggle keeps connector names on the canvas     |
+| Show screen contents            | Yes — optional, captured with =grim= and refreshed every 5 s       |
+| Automatically apply changes     | Yes — optional, 0.9 s after the last edit; Keep/Revert still runs |
+| Save the arrangement            | Profiles in Scheme, the last kept layout, and login restore      |
+| niri support                    | Yes — niri's own IPC as well as =wlr-output-management=           |
+| Screen-contents video stream    | *No* — vindauga draws a new still every 5 s; wdisplays streams frames |
+
+The canvas is a still preview on purpose: capturing every frame costs power and
+keeps a compositor screencopy session open, so the preview is a fresh capture
+every five seconds while the window is active, with *Refresh preview* for an
+immediate one.  The rest of the wdisplays menu is present without the failure
+mode: automatic apply runs the same Keep/Revert countdown as a manual Apply, so
+a bad layout can still be undone.
 
 * Feature parity with macOS Displays
 
@@ -100,9 +132,17 @@ does nothing, because a settings window that lies is worse than one that explain
 
 ** Arrangement
 - A canvas that draws every enabled display at its true relative size and
-  position, with its number, connector and current mode.
+  position, with its number, connector and current mode, inside a painted bezel
+  and a lit screen.
+- Zoom from 20 % to 800 % with the canvas buttons or Ctrl+scroll, pan with the
+  middle button, and return to the fitted view with *Fit* (Ctrl+0).
 - Drag with the left button. Edges latch onto other displays, the origin and the
-  grid; the lines a snap catches are drawn while the drag is in progress.
+  grid; hold *Shift* to place a display freely. The lines a snap catches are
+  drawn while the drag is in progress.
+- *Names* shows or hides the connector labels inside the displays.
+- *Show screen contents* on the Options page draws each display's own picture,
+  captured with =grim=, inside its bezel; it refreshes every five seconds while
+  the window is active, and *Refresh preview* takes one immediately.
 - A display dropped on another is pushed clear by the shortest move, so the
   layout handed to the compositor never overlaps.
 - *Row* and *Column* arrange everything in one step; *Make origin* moves the
@@ -145,9 +185,12 @@ does nothing, because a settings window that lies is worse than one that explain
   where it does not.
 
 ** Apply, keep, revert
-- Apply is the only button that changes the compositor. It validates the
+- Apply is the only operation that changes the compositor. It validates the
   arrangement, applies it, records it, and shows a banner with *Keep* and
   *Revert*.
+- *Apply changes automatically* on the Options page applies 0.9 seconds after
+  the last edit. The same Keep/Revert countdown runs, so the convenience does
+  not remove the way back.
 - If nobody presses Keep within the configured countdown (15 seconds by
   default), the previous arrangement is applied again.
 - =#:confirm-seconds 0= keeps every layout at once; the window's Options page can
@@ -190,6 +233,7 @@ does nothing, because a settings window that lies is worse than one that explain
 | =gtk4-layer-shell=          | overlay surfaces for Identify (the main window is ordinary GTK) |
 | GNU Guile 3.0               | /build/ dependency: =guile-3.0.pc=, because vindauga evaluates its own settings |
 | Rust 1.92+                  | to build from source (edition 2024)                             |
+| =grim= (optional)           | captures a display for the canvas's screen-contents preview      |
 
 niri gained =niri msg output= in 25.05. On an older niri the window can still
 read the outputs, but Apply is refused with the version that would have worked,
@@ -212,15 +256,15 @@ The build needs Guile's development files. On a distribution:
 
 #+begin_src sh
 # Debian / Ubuntu
-sudo apt install build-essential cargo pkg-config libgtk-4-dev \
+sudo apt install build-essential cargo pkg-config libcairo2-dev libgtk-4-dev \
                  libgtk4-layer-shell-dev libguile-3.0-dev libwayland-dev
 
 # Fedora
-sudo dnf install cargo rust pkgconf gtk4-devel gtk4-layer-shell-devel \
+sudo dnf install cargo rust pkgconf cairo-devel gtk4-devel gtk4-layer-shell-devel \
                  guile30-devel wayland-devel
 
 # Arch
-sudo pacman -S rust pkgconf gtk4 gtk4-layer-shell guile wayland
+sudo pacman -S rust pkgconf cairo gtk4 gtk4-layer-shell guile wayland
 #+end_src
 
 If =cargo= stops with
@@ -240,7 +284,7 @@ scripts/install.sh --prefix ~/.local
 #+end_src
 
 That installs the binary, the =(vindauga config)= module, the desktop entry, the
-icon, the documents and the licence. The installed program looks for Scheme
+icon, the manual page, the documents and the licence. The installed program looks for Scheme
 beside its own prefix, so a home-directory installation is found without
 touching =%load-path=. =VINDAUGA_SCHEME_DIR= overrides the search when needed.
 
@@ -266,6 +310,109 @@ nix-build -E 'with import <nixpkgs> {}; callPackage ./default.nix {}'
 ./result/bin/vindauga
 #+end_src
 
+** Debian and Ubuntu
+
+=packaging/debian= is a debhelper source package.  It builds the crate once and
+stages the same tree the Guix and Nix recipes install: the binary, =(vindauga
+config)=, the documents, the desktop entry, the icon and the manual page.  dpkg expects its rules
+in =./debian=, so the build runs with that directory linked into the root for as
+long as it takes:
+
+#+begin_src sh
+sudo apt install build-essential cargo rustc pkg-config libcairo2-dev libgtk-4-dev \
+                 libgtk4-layer-shell-dev guile-3.0-dev libwayland-dev libglib2.0-dev
+
+Ubuntu 24.04 predates =libgtk4-layer-shell-dev=; use Ubuntu 26.04 LTS or newer,
+where it is in =universe=, or build [[https://github.com/wmww/gtk4-layer-shell][gtk4-layer-shell]] first.
+
+ln -s packaging/debian debian
+dpkg-buildpackage -b -uc -us        # -> ../vindauga_0.3.0-1_amd64.deb
+rm debian
+
+sudo apt install ../vindauga_0.3.0-1_amd64.deb
+#+end_src
+
+The crate needs Rust 1.92 (edition 2024), which is newer than the rustc in
+Debian 12: build it where cargo and rustc can satisfy =rust-version=, from
+backports or from a toolchain installed beside the system one.  A hermetic build
+vendors the registry first (=cargo vendor= plus a =.cargo/config.toml= source
+replacement) and adds =--offline= to the three cargo commands in
+=packaging/debian/rules=.
+
+** Fedora and openSUSE (an RPM)
+
+=packaging/opensuse/vindauga.spec= is a plain RPM spec, with the rpmlint filters
+and the OBS =_service= beside it.  Locally, =rpmbuild= wants the archive in its
+own source directory, so make one from the tag:
+
+#+begin_src sh
+topdir=$(mktemp -d)
+mkdir -p "$topdir/SOURCES"
+git archive --format=tar.gz --prefix=vindauga-0.3.0/ \
+    -o "$topdir/SOURCES/vindauga-0.3.0.tar.gz" HEAD
+rpmbuild -bb --define "_topdir $topdir" packaging/opensuse/vindauga.spec
+#+end_src
+
+On the [[https://build.opensuse.org][Open Build Service]] the =_service= does
+that step from the =main= branch, so nothing has to be packed by hand: submit the
+three files in =packaging/opensuse/= and OBS fetches, archives and builds the
+release.  The spec is portable to Fedora — the build requirements are all
+=pkgconfig(...)= names — with the Fedora spellings of the same libraries.  An
+OBS build has no network, so vendor the registry and add =--offline= there.
+
+** Arch Linux
+
+=packaging/arch/PKGBUILD= builds the same tree with the same installer.  Copy it
+to a scratch directory first: =makepkg= writes =src/=, =pkg/= and the package
+beside the PKGBUILD.
+
+#+begin_src sh
+mkdir -p /tmp/vindauga-arch && cp packaging/arch/PKGBUILD /tmp/vindauga-arch/
+cd /tmp/vindauga-arch
+updpkgsums          # fills the checksum of the release tarball
+makepkg -si         # build, then install with pacman
+#+end_src
+
+The PKGBUILD names the release it packages, and =scripts/release.sh check=
+refuses one where it and =Cargo.toml= disagree.
+
+** Void Linux
+
+=packaging/voidlinux/template= is an =xbps-src= recipe.  Copy it into a checkout
+of [[https://github.com/void-linux/void-packages][void-packages]], fill the
+checksum, and build:
+
+#+begin_src sh
+cp packaging/voidlinux/template ~/void-packages/srcpkgs/vindauga/template
+cd ~/void-packages
+xgensum -i vindauga          # writes the checksum of the release tarball
+./xbps-src pkg vindauga
+xi -f vindauga               # as root; or xbps-install from the built repository
+#+end_src
+
+** Testing the packages on each distribution
+
+=scripts/distro-build.sh= builds every recipe in its own distribution, in a
+container, and installs the result the way that distribution installs one:
+
+#+begin_src sh
+scripts/distro-build.sh --list                 # debian ubuntu fedora opensuse arch void
+scripts/distro-build.sh                        # all six, one after another
+scripts/distro-build.sh --distro arch --distro debian
+#+end_src
+
+It needs =podman= or =docker= and nothing else: the toolchain, the build inputs
+and the runtime libraries are installed inside the image.  The working tree is
+copied in, not the tag, so what is tested is what is about to be committed.  The
+last step is always the same: the installed =vindauga= answers =--version=,
+=vindauga config= and =vindauga autostart= with no display and no compositor,
+which fails if the package did not carry its Scheme modules.  Everything a run
+keeps is under =dist/containers/<distro>/=: the script that ran (=run.sh=), its
+log (=build.log=) and the package it built (=artifacts/=).  The Void image's
+=guile= aborts before =main= while the same interpreter runs on Arch; there the
+harness compiles the test binaries, checks the package's file list and runs
+=vindauga --version=, and the log says that the Scheme checks were skipped.
+
 * Quick start
 
 #+begin_src sh
@@ -279,9 +426,11 @@ vindauga autostart enable # do that automatically at login
 #+end_src
 
 In the window: pick a display from the list or the canvas, change its mode,
-scale, rotation or position on the right, and press *Apply*. The header's
-Identify button numbers the screens; the menu has row and column arrangements,
-Refresh, the settings file and About. *Ctrl+R* refreshes, *Ctrl+Q* quits.
+scale, rotation or position on the right, and press *Apply*. Drag to arrange,
+Ctrl+scroll to zoom, middle-drag to pan, and hold Shift for free placement. The
+header's Identify button numbers the screens; the menu has row and column
+arrangements, Refresh, the settings file and About. *Ctrl+R* refreshes, *Ctrl+Q*
+quits.
 
 * Command line
 
@@ -411,9 +560,10 @@ origin, because neither backend has a "primary" concept to set.
 ** What the window remembers
 
 The settings file supplies the starting values. Choices made *in the window* —
-theme, accent, snapping, grid, countdown, identify duration, show-all, the
-selected display, the window size and whether login restore has been offered —
-are written to =$XDG_STATE_HOME/vindauga/ui.json=
+theme, accent, snapping, grid, countdown, identify duration, show-all, automatic
+apply, the screen-contents preview, the selected display, the window size and
+whether login restore has been offered — are written to
+=$XDG_STATE_HOME/vindauga/ui.json=
 (=~/.local/state/vindauga/ui.json=) and win over the file afterwards, because
 they are the more recent instruction. The last kept arrangement is written to
 =layout.json= beside it. Neither file is configuration: deleting either returns

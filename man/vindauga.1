@@ -1,0 +1,189 @@
+.TH VINDAUGA 1 "3 December 2026" "vindauga 0.3.0" "User Commands"
+.SH NAME
+vindauga \- arrange and configure the displays of a Wayland desktop
+.SH SYNOPSIS
+.B vindauga
+.RI [ options ]
+.RI [ command ]
+.SH DESCRIPTION
+.B vindauga
+is a display configuration studio for Wayland desktops.  It arranges, scales,
+rotates and mode-sets the outputs reported by the compositor, then writes the
+result back through niri's IPC or through the
+.I wlr-output-management-unstable-v1
+protocol.  With no command it opens a window with an arrangement canvas and a
+sheet for the selected display.
+.PP
+Nothing changes a compositor until the arrangement is applied.  An applied
+arrangement offers
+.B Keep
+and
+.B Revert
+for a countdown; if it is not kept, the previous arrangement is restored.
+The canvas can be zoomed with its buttons or Ctrl+scroll, panned with the middle
+mouse button, and a display can be dragged with Shift held to bypass snapping.
+.SH OPTIONS
+.TP
+.BR \-\-config " " PATH
+Read another settings file instead of the default.
+.TP
+.BR \-\-backend " " NAME
+Use
+.I niri
+or
+.IR wlr ;
+by default the running compositor is detected.
+.TP
+.B \-\-json
+Print machine-readable output for
+.BR list ,
+.BR dump ,
+.BR save ,
+.BR profiles
+and
+.BR config .
+.TP
+.BR \-\-dry\-run ", " \-n
+Print what would be applied without applying it.
+.TP
+.BR \-\-name " " NAME
+The name
+.B dump
+or
+.B save
+gives the layout (default
+.IR captured ).
+.TP
+.BR \-\-profile " " NAME
+The profile
+.B apply
+or
+.B restore
+uses.
+.TP
+.B \-\-if\-present
+Make
+.B restore
+succeed quietly when no layout has been saved.
+.TP
+.BR \-\-print\-config
+The same as
+.BR "vindauga config" .
+.TP
+.BR \-h ", " \-\-help
+Print the help page.
+.TP
+.BR \-V ", " \-\-version
+Print the version.
+.SH COMMANDS
+.TP
+.B list
+Print every output, its mode, scale, position and state.
+.TP
+.B dump
+Print the current arrangement as a
+.B (profile ...)
+form that can be pasted into the settings file.
+.TP
+.BI apply " " NAME
+Apply a profile from the settings file.  Without a name, the default profile or
+the first declared profile is used.
+.TP
+.B save
+Write the arrangement on screen to
+.IR layout.json .
+.TP
+.B restore
+Apply a named profile, the default profile, or the saved layout.  This is what
+the login service runs.
+.TP
+.B autostart
+Print whether login restore is installed.  The
+.B enable
+and
+.B disable
+subcommands install or remove it.
+.TP
+.B identify
+Show a large number on every enabled display for a few seconds.
+.TP
+.B profiles
+List the profiles declared in the settings file.
+.TP
+.B config
+Print the effective settings.
+.SH FILES
+.TP
+.I $XDG_CONFIG_HOME/vindauga/settings.scm
+The Scheme settings file.  A missing file means the built-in defaults.
+.TP
+.I $XDG_STATE_HOME/vindauga/ui.json
+The choices made in the window, including the theme, accent, window size, the
+screen-contents preview and whether automatic apply is on.
+.TP
+.I $XDG_STATE_HOME/vindauga/layout.json
+The last arrangement that was kept.  It is written on Keep, not on Apply.
+.SH ENVIRONMENT
+.TP
+.B VINDAUGA_SCHEME_DIR
+The directory holding the
+.B (vindauga config)
+module, when it is not beside the executable's prefix.
+.TP
+.B XDG_CONFIG_HOME
+The base for
+.IR settings.scm .
+.TP
+.B XDG_STATE_HOME
+The base for
+.I ui.json
+and
+.IR layout.json .
+.SH EXAMPLES
+.PP
+Open the studio:
+.PP
+.RS
+.nf
+vindauga
+.fi
+.RE
+.PP
+Print the current arrangement as a profile:
+.PP
+.RS
+.nf
+vindauga dump --name desk
+.fi
+.RE
+.PP
+Apply a profile without opening a window, and show what it would do first:
+.PP
+.RS
+.nf
+vindauga apply desk --dry-run
+vindauga apply desk
+.fi
+.RE
+.PP
+Restore the last kept layout at login:
+.PP
+.RS
+.nf
+vindauga autostart enable
+.fi
+.RE
+.SH NOTES
+Drawing each display's own contents on the canvas is optional and requires
+.BR grim (1).
+The preview is a fresh capture every five seconds while the window is active,
+not a video stream; it is off by default.
+.SH EXIT STATUS
+0 on success, 1 on a failure that has a message on standard error, and 2 for a
+command line that cannot be understood.
+.SH SEE ALSO
+.BR niri (1),
+.BR sway-output (5),
+.BR kanshi (1)
+.PP
+Project home: https://github.com/jjba23/vindauga

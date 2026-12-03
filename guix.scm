@@ -26,7 +26,7 @@
 (define-public vindauga
   (package
     (name "vindauga")
-    (version "0.2.0")
+    (version "0.3.0")
     (source
      (local-file %source-dir
                  #:recursive? #t
@@ -56,6 +56,8 @@
                              (string-append out "/share/doc/vindauga"))
                (install-file "NEWS.org"
                              (string-append out "/share/doc/vindauga"))
+               (install-file "man/vindauga.1"
+                             (string-append out "/share/man/man1"))
                (install-file "LICENSE"
                              (string-append out "/share/licenses/vindauga"))
                (install-file "vindauga.desktop"
@@ -69,7 +71,7 @@
     (inputs
      (append
       (cargo-inputs-from-lockfile "Cargo.lock")
-      (list guile-3.0 gtk gtk4-layer-shell wayland)))
+      (list cairo guile-3.0 gtk gtk4-layer-shell wayland)))
     (home-page "https://github.com/jjba23/vindauga")
     (synopsis "Display configuration studio for Wayland desktops")
     (description

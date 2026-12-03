@@ -43,14 +43,14 @@ pub fn palette(theme: Theme, accent: &str) -> Palette {
     if dark {
         Palette {
             dark,
-            bg: "#0d1017",
-            surface: "#151a23",
-            surface2: "#1b2230",
-            border: "#252e3d",
-            text: "#e8edf7",
-            muted: "#94a1b8",
-            canvas: "#0a0d13",
-            grid: "#1d2533",
+            bg: "#0b0e15",
+            surface: "#121722",
+            surface2: "#19212e",
+            border: "#26303f",
+            text: "#eef2fa",
+            muted: "#98a5bb",
+            canvas: "#090c12",
+            grid: "#202a39",
             hover: "rgba(255, 255, 255, 0.045)",
             chip: "rgba(255, 255, 255, 0.06)",
             accent,
@@ -59,14 +59,14 @@ pub fn palette(theme: Theme, accent: &str) -> Palette {
     } else {
         Palette {
             dark,
-            bg: "#f3f5fa",
+            bg: "#eef1f8",
             surface: "#ffffff",
-            surface2: "#eef1f8",
-            border: "#dce2ee",
+            surface2: "#f2f5fb",
+            border: "#dbe2ee",
             text: "#18202f",
             muted: "#5f6c82",
-            canvas: "#e9edf6",
-            grid: "#d3dbea",
+            canvas: "#e7ecf5",
+            grid: "#d2dae9",
             hover: "rgba(15, 23, 42, 0.04)",
             chip: "rgba(15, 23, 42, 0.05)",
             accent,
@@ -158,6 +158,7 @@ const STYLESHEET: &str = r#"
 
 window.vindauga {
   background-color: @vindauga_bg;
+  background-image: linear-gradient(155deg, shade(@vindauga_bg, 1.06), shade(@vindauga_bg, 0.94));
   color: @vindauga_text;
   font-family: "Adwaita Sans", "Cantarell", "Inter", sans-serif;
   font-size: 13px;
@@ -165,15 +166,19 @@ window.vindauga {
 
 headerbar {
   background-color: @vindauga_surface;
+  background-image: linear-gradient(180deg, shade(@vindauga_surface, 1.045), @vindauga_surface);
   border-bottom: 1px solid @vindauga_border;
-  box-shadow: none;
-  min-height: 48px;
+  box-shadow: 0 1px 0 alpha(#ffffff, 0.035), 0 6px 20px alpha(#000000, 0.16);
+  min-height: 54px;
+  padding: 0 10px;
 }
 
 headerbar button {
   background-color: transparent;
   border-color: transparent;
   box-shadow: none;
+  min-height: 30px;
+  min-width: 30px;
 }
 
 headerbar button:hover {
@@ -181,7 +186,7 @@ headerbar button:hover {
 }
 
 .app-name {
-  font-size: 14px;
+  font-size: 14.5px;
   font-weight: 800;
 }
 
@@ -190,28 +195,59 @@ headerbar button:hover {
   color: @vindauga_muted;
 }
 
+.app-icon {
+  color: @vindauga_accent;
+}
+
+.app-mark {
+  background-image: linear-gradient(145deg, %accent_soft%, transparent);
+  border: 1px solid %accent_border%;
+  border-radius: 10px;
+  padding: 6px;
+}
+
+switcher {
+  background-color: %chip%;
+  border: 1px solid @vindauga_border;
+  border-radius: 999px;
+  padding: 3px;
+}
+
 switcher > button {
-  border-radius: 8px;
-  padding: 4px 12px;
-  font-size: 12px;
-  font-weight: 600;
+  border-radius: 999px;
+  padding: 5px 14px;
+  font-size: 11.5px;
+  font-weight: 700;
   color: @vindauga_muted;
   background: transparent;
   border: 1px solid transparent;
   box-shadow: none;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+switcher > button:hover {
+  color: @vindauga_text;
 }
 
 switcher > button:checked {
-  background: %accent_soft%;
-  color: @vindauga_accent;
-  border-color: %accent_border%;
+  background-color: @vindauga_surface2;
+  background-image: linear-gradient(180deg, shade(@vindauga_surface2, 1.08), @vindauga_surface2);
+  color: @vindauga_text;
+  border-color: @vindauga_border;
+  box-shadow: 0 2px 7px alpha(#000000, 0.20);
+}
+
+.studio-page {
+  background-color: transparent;
 }
 
 .card {
   background-color: @vindauga_surface;
+  background-image: linear-gradient(165deg, shade(@vindauga_surface, 1.035), @vindauga_surface);
   border: 1px solid @vindauga_border;
-  border-radius: 14px;
+  border-radius: 16px;
   padding: 16px;
+  box-shadow: 0 1px 0 alpha(#ffffff, 0.035), 0 10px 28px alpha(#000000, 0.13);
 }
 
 .card.tight {
@@ -219,8 +255,70 @@ switcher > button:checked {
 }
 
 .card-title {
-  font-size: 13px;
+  font-size: 13.5px;
+  font-weight: 800;
+}
+
+.canvas-kicker {
+  font-size: 9px;
+  font-weight: 800;
+  color: @vindauga_muted;
+}
+
+.zoom-cluster {
+  background-color: %chip%;
+  border: 1px solid @vindauga_border;
+  border-radius: 999px;
+  padding: 3px;
+}
+
+.zoom-cluster button {
+  min-height: 26px;
+  min-width: 26px;
+  border-radius: 999px;
+  padding: 0 6px;
+}
+
+.zoom-value {
+  font-family: "Adwaita Mono", "Cantarell Mono", monospace;
+  font-size: 10px;
   font-weight: 700;
+  color: @vindauga_muted;
+  min-width: 38px;
+}
+
+.canvas-hint {
+  font-size: 9.5px;
+  color: @vindauga_muted;
+}
+
+.display-hero {
+  background-image: linear-gradient(135deg, %accent_soft%, @vindauga_surface 62%);
+  border-color: %accent_border%;
+}
+
+.display-preview {
+  background-color: @vindauga_surface2;
+  background-image: linear-gradient(145deg, %accent_soft%, @vindauga_surface2);
+  border: 2px solid @vindauga_border;
+  border-radius: 6px;
+  box-shadow: inset 0 0 8px alpha(#000000, 0.28);
+}
+
+.display-number {
+  font-size: 10px;
+  font-weight: 800;
+  color: @vindauga_text;
+}
+
+.display-row.selected .display-preview {
+  background-image: linear-gradient(145deg, @vindauga_accent, %accent_soft%);
+  border-color: @vindauga_accent;
+  box-shadow: 0 0 12px %accent_border%;
+}
+
+.display-row.selected .display-number {
+  color: #0b0f16;
 }
 
 .card-subtitle {
@@ -328,10 +426,13 @@ button.pill:checked {
 
 button.suggested-action {
   background-color: @vindauga_accent;
+  background-image: linear-gradient(180deg, shade(@vindauga_accent, 1.12), @vindauga_accent);
   color: #0b0f16;
-  font-weight: 700;
+  font-weight: 800;
   border-color: transparent;
-  box-shadow: none;
+  border-radius: 999px;
+  padding: 5px 16px;
+  box-shadow: 0 3px 14px alpha(@vindauga_accent, 0.34);
 }
 
 button.suggested-action:disabled {
@@ -350,37 +451,25 @@ button.ghost:hover {
 
 .display-row {
   padding: 8px 10px;
-  border-radius: 10px;
+  border-radius: 12px;
   border: 1px solid transparent;
+  transition: background-color 120ms ease, border-color 120ms ease;
 }
 
 .display-row:hover {
   background-color: %hover%;
+  border-color: %border%;
 }
 
 .display-row.selected {
   background-color: %accent_soft%;
+  background-image: linear-gradient(90deg, %accent_soft%, transparent 88%);
   border-color: %accent_border%;
-}
-
-.display-badge {
-  background-color: %chip%;
-  border-radius: 999px;
-  min-width: 21px;
-  min-height: 21px;
-  font-size: 10px;
-  font-weight: 700;
-  color: @vindauga_muted;
-}
-
-.display-row.selected .display-badge {
-  background-color: @vindauga_accent;
-  color: #0b0f16;
 }
 
 .display-name {
   font-size: 12.5px;
-  font-weight: 700;
+  font-weight: 800;
 }
 
 .display-detail {
@@ -389,8 +478,11 @@ button.ghost:hover {
 }
 
 .canvas {
-  border-radius: 12px;
-  border: 1px solid @vindauga_border;
+  border-radius: 16px;
+}
+
+.display-list-scroll {
+  border-radius: 10px;
 }
 
 .hero {
@@ -398,7 +490,7 @@ button.ghost:hover {
 }
 
 .display-title {
-  font-size: 20px;
+  font-size: 21px;
   font-weight: 800;
 }
 

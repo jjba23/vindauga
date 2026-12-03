@@ -1,0 +1,65 @@
+# vindauga -- a display configuration studio for Wayland desktops
+#
+# SPDX-License-Identifier: MIT
+# Copyright © Josep Bigorra <jjbigorra@gmail.com>
+
+# Maintainer: Josep Bigorra <jjbigorra@gmail.com>
+pkgname=vindauga
+pkgver=0.3.0
+pkgrel=1
+pkgdesc="A display configuration studio for Wayland desktops, in Rust and GNU Guile Scheme"
+arch=('x86_64' 'aarch64')
+url="https://github.com/jjba23/vindauga"
+license=('MIT')
+
+depends=(
+  'cairo'
+  'gtk4'
+  'gtk4-layer-shell'
+  'guile'
+  'hicolor-icon-theme'
+  'wayland'
+)
+
+optdepends=(
+  'grim: capture screen contents for the canvas preview'
+)
+
+makedepends=(
+  'cargo'
+  'pkgconf'
+  'rust'
+  'wayland-protocols'
+)
+
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+# A tarball cannot carry the checksum of itself: run `updpkgsums' in this
+# directory once the release that ships this PKGBUILD is tagged, and commit what
+# it writes.  SKIP is a placeholder until then, not a policy.
+sha256sums=('SKIP')
+
+build() {
+  cd "$srcdir/$pkgname-$pkgver"
+
+  # `cargo build' fetches crates.io.  A hermetic build vendors the registry
+  # first (cargo vendor, plus a .cargo/config.toml source replacement) and adds
+  # --offline here.
+  cargo build --locked --release --bin vindauga
+}
+
+check() {
+  cd "$srcdir/$pkgname-$pkgver"
+
+  # No display, no compositor: the layout arithmetic, the backend reports and
+  # the Guile settings language are tested without a session.
+  cargo test --locked
+}
+
+package() {
+  cd "$srcdir/$pkgname-$pkgver"
+
+  # One installer for every recipe: scripts/install.sh stages the binary, the
+  # (vindauga config) settings language, the README, the NEWS and the licence --
+  # the same tree the Guix, Nix, Debian, Void and RPM recipes install.
+  scripts/install.sh --prefix /usr --destdir "$pkgdir" --no-build
+}

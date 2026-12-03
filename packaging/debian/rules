@@ -1,0 +1,30 @@
+#!/usr/bin/make -f
+# vindauga -- a display configuration studio for Wayland desktops
+#
+# SPDX-License-Identifier: MIT
+# Copyright © Josep Bigorra <jjbigorra@gmail.com>
+#
+# Cargo.toml asks for Rust 1.92 (edition 2024), which is newer than the rustc
+# in bookworm: build this package where cargo and rustc can satisfy
+# rust-version, either from backports or from a toolchain installed beside the
+# distribution's own.  `cargo build' also fetches crates.io; a hermetic build
+# vendors the registry first (cargo vendor, plus a .cargo/config.toml source
+# replacement) and adds --offline to the three cargo commands below.
+
+%:
+	dh $@
+
+override_dh_auto_build:
+	cargo build --release --locked
+
+override_dh_auto_test:
+	cargo test --locked
+
+# One installer, two builds: scripts/install.sh stages the binary, the
+# (vindauga config) settings language, the README, the NEWS and the licence,
+# which is the same tree the Guix and Nix recipes install.
+override_dh_auto_install:
+	scripts/install.sh --prefix=/usr --destdir=$(CURDIR)/debian/vindauga --no-build
+
+override_dh_auto_clean:
+	cargo clean

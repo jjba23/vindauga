@@ -8,9 +8,9 @@
 //! Two small files under `$XDG_STATE_HOME/vindauga`:
 //!
 //! - `ui.json` holds the choices a person made *in the window* (theme, accent,
-//!   snapping) and the window's own size.  The settings file provides the
-//!   starting values; what the window remembers wins afterwards, because it is
-//!   the more recent instruction.
+//!   snapping, automatic apply, the screen-contents preview) and the window's
+//!   own size.  The settings file provides the starting values; what the window
+//!   remembers wins afterwards, because it is the more recent instruction.
 //! - `layout.json` holds the last arrangement that was kept, so `vindauga
 //!   restore` can put a dock's two screens back at login.  A compositor forgets
 //!   a runtime change at logout; this is the file that remembers it.  Applying
@@ -59,6 +59,12 @@ pub struct UiState {
     pub confirm_seconds: Option<u32>,
     pub show_all_modes: Option<bool>,
     pub identify_seconds: Option<u32>,
+    /// Whether the canvas draws a capture of each display's contents.  Off by
+    /// default: it runs grim, and a screenshot of the desktop is a choice.
+    pub preview: Option<bool>,
+    /// Whether an edit is applied after a short pause.  Apply still offers its
+    /// Keep/Revert countdown, so this is not a way around the safety net.
+    pub auto_apply: Option<bool>,
     /// Whether the first Keep has already offered to restore at login.  Once
     /// set, turning the feature off is a choice the window respects.
     pub login_restore_offered: Option<bool>,
@@ -224,5 +230,18 @@ mod tests {
             UiState::default().apply(Settings::default()),
             Settings::default()
         );
+    }
+
+    #[test]
+    fn preview_and_auto_apply_survive_a_round_trip() {
+        let ui = UiState {
+            preview: Some(true),
+            auto_apply: Some(true),
+            ..UiState::default()
+        };
+        let bytes = serde_json::to_vec(&ui).unwrap();
+        let back: UiState = serde_json::from_slice(&bytes).unwrap();
+
+        assert_eq!(back, ui);
     }
 }

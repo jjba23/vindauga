@@ -403,6 +403,11 @@ pub struct Fit {
     pub offset_y: f64,
 }
 
+/// The closest the arrangement canvas zooms out, relative to a fitted layout.
+pub const MIN_ZOOM: f64 = 0.2;
+/// The furthest the arrangement canvas zooms in, relative to a fitted layout.
+pub const MAX_ZOOM: f64 = 8.0;
+
 impl Fit {
     pub fn compute(bounds: Rect, width: f64, height: f64, padding: f64) -> Self {
         let available_width = (width - padding * 2.0).max(1.0);
@@ -436,6 +441,23 @@ impl Fit {
         )
     }
 
+    /// This fitted mapping, zoomed about the middle of the widget and panned.
+    ///
+    /// The fitted layout stays the centre of the view at every zoom, so a
+    /// person who zooms in does not lose the arrangement off one edge; the pan
+    /// is theirs to move afterwards.
+    pub fn view(self, zoom: f64, pan: (f64, f64), width: f64, height: f64) -> Self {
+        let zoom = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
+        let centre_x = width / 2.0;
+        let centre_y = height / 2.0;
+
+        Self {
+            scale: self.scale * zoom,
+            offset_x: centre_x + (self.offset_x - centre_x) * zoom + pan.0,
+            offset_y: centre_y + (self.offset_y - centre_y) * zoom + pan.1,
+        }
+    }
+
     /// A widget-sized rect for a logical one.
     pub fn rect(self, rect: Rect) -> Rect {
         let (x, y) = self.to_widget(f64::from(rect.x), f64::from(rect.y));
@@ -463,6 +485,27 @@ mod tests {
 
     fn screen(connector: &str, x: i32, y: i32, width: i32, height: i32) -> Screen {
         Screen::new(connector, x, y, width, height)
+    }
+
+    #[test]
+    fn zooming_keeps_the_layout_centred() {
+        let fitted = Fit::compute(Rect::new(0, 0, 1000, 500), 800.0, 600.0, 0.0);
+        let zoomed = fitted.view(2.0, (0.0, 0.0), 800.0, 600.0);
+
+        assert!((zoomed.scale - fitted.scale * 2.0).abs() < 1e-9);
+        assert_eq!(zoomed.to_widget(500.0, 250.0), (400.0, 300.0));
+    }
+
+    #[test]
+    fn panning_moves_the_arrangement_and_zooming_clamps() {
+        let fitted = Fit::compute(Rect::new(0, 0, 1000, 500), 800.0, 600.0, 0.0);
+        let panned = fitted.view(1.0, (30.0, -20.0), 800.0, 600.0);
+
+        assert_eq!(panned.to_widget(500.0, 250.0), (430.0, 280.0));
+
+        let too_far = fitted.view(1000.0, (0.0, 0.0), 800.0, 600.0);
+
+        assert!((too_far.scale - fitted.scale * MAX_ZOOM).abs() < 1e-9);
     }
 
     #[test]

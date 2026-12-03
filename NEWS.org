@@ -2,6 +2,52 @@
 #+author: Josep Bigorra
 #+language: en
 
+* 0.3.0 — 2026-12-03
+
+wdisplays parity, a studio that is easier to look at, and packages for the
+families that ask for them.
+
+** Arrangement
+- The canvas zooms from 20 % to 800 % with the buttons or Ctrl+scroll and pans
+  with the middle mouse button; *Fit* (Ctrl+0) returns to the whole layout.
+- Holding *Shift* while dragging bypasses snapping, the same gesture wdisplays
+  uses for free placement.
+- *Names* shows or hides the connector labels inside the displays.
+- Displays are painted as a bezel around a lit screen, with a soft shadow, an
+  accent halo on the selected display and the origin in a small pill.
+
+** Screen contents
+- An optional *Show screen contents* switch captures each enabled display with
+  =grim= and draws the still inside its bezel, refreshing every five seconds
+  while the window is active; *Refresh preview* takes a new one immediately.  It
+  is off by default, refuses politely when =grim= is missing, and a failed
+  capture becomes a banner instead of a broken canvas.
+
+** Automatic apply
+- *Apply changes automatically* applies 0.9 seconds after the last edit.  The
+  existing Keep/Revert countdown still runs, so the option cannot trap someone
+  on a display they cannot see.
+
+** The window
+- A wider default window (1280×860), a roomier studio column (472 px), a 360 px
+  canvas, a zoom cluster in the canvas header and a painted, softer palette in
+  both themes.
+- Display rows carry a tiny lit monitor with their number; the selected display
+  picks up the accent, and the details sheet opens on an accent-tinted hero.
+- The pages, cards, buttons and dropdowns share one rounded, shadowed language,
+  with a gradient background instead of a flat panel.
+
+** Packaging
+- =packaging/arch/PKGBUILD=, =packaging/debian/=, =packaging/opensuse/= and
+  =packaging/voidlinux/template= stage the same tree as the Guix, Nix and
+  installer recipes.
+- =scripts/distro-build.sh= builds and installs every recipe in its own
+  distribution's container, then runs the package's headless checks.
+- =scripts/release.sh check= now refuses a release whose distro recipes disagree
+  with =Cargo.toml=, and =set-version= keeps them in step.
+- README documents each recipe, the container harness and the optional =grim=
+  preview dependency.
+
 * 0.2.0 — 2026-12-03
 
 Settings now come back by themselves after a restart.

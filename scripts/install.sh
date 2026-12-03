@@ -112,6 +112,7 @@ rm -rf "$root/share/guile/site/3.0/vindauga"
 cp -R "$source_root/scheme/vindauga" "$root/share/guile/site/3.0/vindauga"
 install -Dm644 "$source_root/README.org" "$root/share/doc/vindauga/README.org"
 install -Dm644 "$source_root/NEWS.org" "$root/share/doc/vindauga/NEWS.org"
+install -Dm644 "$source_root/man/vindauga.1" "$root/share/man/man1/vindauga.1"
 install -Dm644 "$source_root/LICENSE" "$root/share/licenses/vindauga/LICENSE"
 install -Dm644 "$source_root/vindauga.desktop" \
   "$root/share/applications/vindauga.desktop"

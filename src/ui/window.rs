@@ -20,6 +20,7 @@
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::time::Duration;
 
 use gtk::glib;
 use gtk::prelude::*;
@@ -35,6 +36,7 @@ use crate::autostart;
 use crate::backend::{Backend, Kind};
 use crate::editor::{Editor, SCALE_PRESETS};
 use crate::model::{Layout, Mode, Transform, Vrr};
+use crate::preview;
 use crate::settings::{self, profile_as_scheme};
 use crate::state::{SavedLayout, UiState};
 
@@ -139,6 +141,10 @@ pub struct App {
     options: gtk::Box,
     apply_button: gtk::Button,
     subtitle: gtk::Label,
+    preview: Cell<bool>,
+    preview_source: RefCell<Option<glib::SourceId>>,
+    auto_apply: Cell<bool>,
+    auto_source: RefCell<Option<glib::SourceId>>,
     banner: Banner,
     before: RefCell<Option<Layout>>,
     pending: RefCell<Option<Layout>>,
@@ -329,6 +335,8 @@ impl App {
         }
 
         let remembered_size = (ui_state.window_width, ui_state.window_height);
+        let preview_enabled = ui_state.preview.unwrap_or(false);
+        let auto_apply = ui_state.auto_apply.unwrap_or(false);
         let editor = Rc::new(RefCell::new(editor));
         let settings = Rc::new(RefCell::new(settings));
         let palette = Rc::new(RefCell::new(palette));
@@ -341,13 +349,13 @@ impl App {
         let window = gtk::ApplicationWindow::builder()
             .application(application)
             .title("vindauga")
-            .default_width(1180)
-            .default_height(800)
+            .default_width(1280)
+            .default_height(860)
             .build();
 
         window.add_css_class("vindauga");
         window.set_icon_name(Some(crate::APPLICATION_ID));
-        window.set_size_request(980, 640);
+        window.set_size_request(1040, 680);
 
         if let (Some(width), Some(height)) = remembered_size {
             window.set_default_size(width, height);
@@ -355,6 +363,7 @@ impl App {
 
         let header = gtk::HeaderBar::new();
         let app_icon = gtk::Image::from_icon_name("video-display-symbolic");
+        let app_mark = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         let app_title = label("vindauga", "app-name");
         let app_subtitle = label("", "app-subtitle");
 
@@ -365,8 +374,11 @@ impl App {
 
         app_icon.set_pixel_size(18);
         app_icon.add_css_class("app-icon");
+        app_mark.add_css_class("app-mark");
+        app_mark.set_valign(gtk::Align::Center);
+        app_mark.append(&app_icon);
         app_box.set_valign(gtk::Align::Center);
-        app_box.append(&app_icon);
+        app_box.append(&app_mark);
         title_box.append(&app_title);
         title_box.append(&app_subtitle);
         app_box.append(&title_box);
@@ -444,6 +456,10 @@ impl App {
             options,
             apply_button,
             subtitle: app_subtitle,
+            preview: Cell::new(preview_enabled),
+            preview_source: RefCell::new(None),
+            auto_apply: Cell::new(auto_apply),
+            auto_source: RefCell::new(None),
             banner,
             before: RefCell::new(None),
             pending: RefCell::new(None),
@@ -497,56 +513,155 @@ impl App {
 
         app.window.present();
 
+        // A remembered preview is taken once the window is mapped, so the
+        // capture sees the settled desk rather than a window still being
+        // assembled.
+        let weak = Rc::downgrade(&app);
+
+        glib::idle_add_local_once(move || {
+            if let Some(app) = weak.upgrade()
+                && app.preview.get()
+            {
+                app.arm_preview_timer();
+                app.refresh_preview();
+            }
+        });
+
         app
     }
 
     fn displays_page(
-        canvas: &Canvas,
+        canvas: &Rc<Canvas>,
         list: &gtk::Box,
         details: &gtk::Box,
     ) -> (gtk::Box, gtk::Button, gtk::Button) {
-        let page = gtk::Box::new(gtk::Orientation::Horizontal, 18);
+        let page = gtk::Box::new(gtk::Orientation::Horizontal, 20);
         let left = gtk::Box::new(gtk::Orientation::Vertical, 14);
 
-        page.set_margin_top(18);
-        page.set_margin_bottom(18);
-        page.set_margin_start(20);
-        page.set_margin_end(20);
-        left.set_width_request(372);
+        page.add_css_class("studio-page");
+        page.set_margin_top(20);
+        page.set_margin_bottom(20);
+        page.set_margin_start(22);
+        page.set_margin_end(22);
+        left.set_width_request(472);
         left.set_vexpand(true);
 
-        let (arrangement_card, arrangement_body) = titled_card(
-            "Arrangement",
-            Some("Drag a display to move it. Edges latch together, and the grid catches the rest."),
-        );
+        let (arrangement_card, arrangement_body) = titled_card("Arrangement", None);
+        let canvas_head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let canvas_title = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let count = gtk::Label::new(Some("CANVAS"));
 
+        count.add_css_class("canvas-kicker");
+        canvas_title.append(&count);
+        canvas_head.append(&canvas_title);
+        canvas_head.set_margin_bottom(10);
+
+        let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+
+        spacer.set_hexpand(true);
+        canvas_head.append(&spacer);
+
+        let zoom_out = icon_button("zoom-out-symbolic", "Zoom out (Ctrl+minus)");
+        let zoom_in = icon_button("zoom-in-symbolic", "Zoom in (Ctrl+plus)");
+        let zoom_value = label("100%", "zoom-value");
+        let fit = gtk::Button::with_label("Fit");
+        let zoom = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+
+        zoom.add_css_class("zoom-cluster");
+        fit.add_css_class("pill");
+        fit.set_tooltip_text(Some("Fit the whole arrangement (Ctrl+0)"));
+        zoom_value.set_width_chars(5);
+        zoom_value.set_xalign(0.5);
+        zoom.append(&zoom_out);
+        zoom.append(&zoom_value);
+        zoom.append(&zoom_in);
+        zoom.append(&fit);
+
+        let names = gtk::ToggleButton::with_label("Names");
+
+        names.add_css_class("pill");
+        names.set_active(true);
+        names.set_tooltip_text(Some("Show each display's connector on the canvas"));
+
+        let weak = Rc::downgrade(canvas);
+
+        names.connect_toggled(move |button| {
+            if let Some(canvas) = weak.upgrade() {
+                canvas.set_labels(button.is_active());
+            }
+        });
+        zoom.append(&names);
+        canvas_head.append(&zoom);
+        arrangement_body.append(&canvas_head);
         arrangement_body.append(&canvas.area);
+
+        let weak = Rc::downgrade(canvas);
+
+        zoom_out.connect_clicked(move |_| {
+            if let Some(canvas) = weak.upgrade() {
+                canvas.zoom_out();
+            }
+        });
+
+        let weak = Rc::downgrade(canvas);
+
+        zoom_in.connect_clicked(move |_| {
+            if let Some(canvas) = weak.upgrade() {
+                canvas.zoom_in();
+            }
+        });
+
+        let weak = Rc::downgrade(canvas);
+
+        fit.connect_clicked(move |_| {
+            if let Some(canvas) = weak.upgrade() {
+                canvas.reset_view();
+            }
+        });
+
+        let readout = zoom_value.clone();
+
+        canvas.set_on_view(Rc::new(move |percent| {
+            readout.set_text(&format!("{percent}%"));
+        }));
 
         let arrange_buttons = gtk::Box::new(gtk::Orientation::Horizontal, 6);
 
-        arrange_buttons.set_margin_top(8);
+        arrange_buttons.set_margin_top(10);
 
         let row_button = gtk::Button::with_label("Row");
         let stack_button = gtk::Button::with_label("Column");
-        let hint = label("Snap", "row-subtitle");
+        let hint = label("Arrange", "row-subtitle");
 
         row_button.add_css_class("pill");
         stack_button.add_css_class("pill");
         row_button.set_tooltip_text(Some("Arrange the displays in one row"));
         stack_button.set_tooltip_text(Some("Arrange the displays in one column"));
 
+        let gestures = label(
+            "Drag · Shift for free placement · middle-drag to pan · Ctrl+scroll to zoom",
+            "canvas-hint",
+        );
+
+        gestures.set_hexpand(true);
+        gestures.set_halign(gtk::Align::End);
+        gestures.set_wrap(true);
+        gestures.set_max_width_chars(46);
+        gestures.set_justify(gtk::Justification::Right);
         arrange_buttons.append(&row_button);
         arrange_buttons.append(&stack_button);
         arrange_buttons.append(&hint);
+        arrange_buttons.append(&gestures);
         arrangement_body.append(&arrange_buttons);
         left.append(&arrangement_card);
 
         let (list_card, list_body) = titled_card("Displays", None);
         let list_scroll = gtk::ScrolledWindow::new();
 
+        list_scroll.add_css_class("display-list-scroll");
         list_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
         list_scroll.set_vexpand(true);
-        list_scroll.set_min_content_height(110);
+        list_scroll.set_min_content_height(132);
         list_scroll.set_child(Some(list));
         list_body.append(&list_scroll);
         list_card.set_vexpand(true);
@@ -654,6 +769,24 @@ impl App {
 
             if control && key == gtk::gdk::Key::r {
                 app.refresh_now();
+
+                return glib::Propagation::Stop;
+            }
+
+            if control && (key == gtk::gdk::Key::plus || key == gtk::gdk::Key::equal) {
+                app.canvas.zoom_in();
+
+                return glib::Propagation::Stop;
+            }
+
+            if control && key == gtk::gdk::Key::minus {
+                app.canvas.zoom_out();
+
+                return glib::Propagation::Stop;
+            }
+
+            if control && (key == gtk::gdk::Key::_0 || key == gtk::gdk::Key::KP_0) {
+                app.canvas.reset_view();
 
                 return glib::Propagation::Stop;
             }
@@ -891,12 +1024,14 @@ impl App {
         self.rebuild_list();
         self.sync_apply();
         self.rebuild_details_soon();
+        self.schedule_auto_apply();
     }
 
     fn touched_live(self: &Rc<Self>) {
         self.canvas.refresh();
         self.rebuild_list();
         self.sync_apply();
+        self.schedule_auto_apply();
     }
 
     fn rebuild_details_soon(self: &Rc<Self>) {
@@ -963,6 +1098,10 @@ impl App {
                 self.editor.borrow_mut().reload(outputs);
                 self.sync_all();
 
+                if self.preview.get() {
+                    self.refresh_preview();
+                }
+
                 if self.editor.borrow().outputs.is_empty() {
                     self.set_banner(
                         BannerKind::Info,
@@ -996,6 +1135,8 @@ impl App {
     }
 
     fn apply(self: &Rc<Self>) {
+        self.cancel_auto_apply();
+
         let layout = self.editor.borrow().resolved_layout();
         let before = self.current_layout();
         let result = self.backend.borrow_mut().apply(&layout);
@@ -1029,7 +1170,186 @@ impl App {
         *self.before.borrow_mut() = Some(before);
         *self.pending.borrow_mut() = Some(layout);
         self.sync_all();
+
+        if self.preview.get() {
+            self.refresh_preview();
+        }
+
         self.confirm(message);
+    }
+
+    /// Apply an edit after the pointer has been still for a moment, when the
+    /// person asked for that.  The timer is reset by every new edit, so a
+    /// slider drag is not a stream of applies.  Apply itself is unchanged: the
+    /// Keep/Revert countdown still runs, which is what makes this safe enough
+    /// to offer at all.
+    fn schedule_auto_apply(self: &Rc<Self>) {
+        if !self.auto_apply.get() {
+            return;
+        }
+
+        if let Some(source) = self.auto_source.borrow_mut().take() {
+            source.remove();
+        }
+
+        let weak = Rc::downgrade(self);
+        let source = glib::timeout_add_local_once(Duration::from_millis(900), move || {
+            let Some(app) = weak.upgrade() else {
+                return;
+            };
+
+            *app.auto_source.borrow_mut() = None;
+
+            if !app.auto_apply.get() {
+                return;
+            }
+
+            if app.banner.visible() {
+                app.schedule_auto_apply();
+
+                return;
+            }
+
+            if app.editor.borrow().is_dirty() {
+                app.apply();
+            }
+        });
+
+        *self.auto_source.borrow_mut() = Some(source);
+    }
+
+    fn set_auto_apply(self: &Rc<Self>, wanted: bool) {
+        self.auto_apply.set(wanted);
+        self.ui.borrow_mut().auto_apply = Some(wanted);
+        self.persist();
+
+        if wanted {
+            self.schedule_auto_apply();
+        } else {
+            self.cancel_auto_apply();
+        }
+    }
+
+    /// Drop a pending automatic apply.  Keep, Revert and a manual Apply all
+    /// settle the edit, so a timer left over from before must not fire again.
+    fn cancel_auto_apply(&self) {
+        if let Some(source) = self.auto_source.borrow_mut().take() {
+            source.remove();
+        }
+    }
+
+    /// Turn the canvas's captures on or off.  Switching on is the consent to
+    /// run grim; switching off drops the images at once.
+    fn set_preview(self: &Rc<Self>, wanted: bool) {
+        self.preview.set(wanted);
+        self.ui.borrow_mut().preview = Some(wanted);
+        self.persist();
+
+        if wanted {
+            self.refresh_preview();
+            self.arm_preview_timer();
+        } else {
+            self.stop_preview_timer();
+            self.canvas.clear_preview();
+        }
+    }
+
+    /// Keep the canvas's captures roughly current while the window is the one
+    /// being used.  This is a still every five seconds, not a screencopy video:
+    /// it costs a grim process, so it stops when the preview is off and skips
+    /// frames while a layout is being edited or a banner is asking a question.
+    fn arm_preview_timer(self: &Rc<Self>) {
+        self.stop_preview_timer();
+
+        if !self.preview.get() {
+            return;
+        }
+
+        let weak = Rc::downgrade(self);
+        let source = glib::timeout_add_seconds_local(5, move || {
+            let Some(app) = weak.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+
+            if !app.preview.get() {
+                return glib::ControlFlow::Break;
+            }
+
+            if app.window.is_active() && !app.banner.visible() && !app.editor.borrow().is_dirty() {
+                app.refresh_preview();
+            }
+
+            glib::ControlFlow::Continue
+        });
+
+        *self.preview_source.borrow_mut() = Some(source);
+    }
+
+    fn stop_preview_timer(&self) {
+        if let Some(source) = self.preview_source.borrow_mut().take() {
+            source.remove();
+        }
+    }
+
+    fn refresh_preview(self: &Rc<Self>) {
+        if !self.preview.get() {
+            return;
+        }
+
+        let connectors: Vec<String> = self
+            .editor
+            .borrow()
+            .outputs
+            .iter()
+            .filter(|output| output.enabled)
+            .map(|output| output.connector.clone())
+            .collect();
+
+        if connectors.is_empty() {
+            self.canvas.clear_preview();
+
+            return;
+        }
+
+        self.window.set_cursor_from_name(Some("progress"));
+
+        let result = preview::capture(&connectors);
+
+        self.window.set_cursor_from_name(None);
+
+        match result {
+            Ok(captures) => {
+                self.canvas.set_preview(captures.surfaces);
+
+                if !captures.failures.is_empty() {
+                    self.set_banner(
+                        BannerKind::Info,
+                        &format!(
+                            "Some displays could not be captured: {}.",
+                            captures.failures.join("; ")
+                        ),
+                        false,
+                        false,
+                    );
+                }
+            }
+            Err(error) => {
+                self.canvas.clear_preview();
+                self.preview.set(false);
+                self.stop_preview_timer();
+                self.ui.borrow_mut().preview = Some(false);
+                self.persist();
+                self.set_banner(
+                    BannerKind::Error,
+                    &format!(
+                        "The screens could not be captured: {error}.  Install grim for \
+                         screen contents, or leave the canvas's wallpaper in place."
+                    ),
+                    false,
+                    false,
+                );
+            }
+        }
     }
 
     /// Make the accepted layout what the window shows.  It is not written to
@@ -1053,6 +1373,7 @@ impl App {
     /// writes the layout the backend accepted, not later edits made while the
     /// countdown was still on screen.
     fn keep_applied(self: &Rc<Self>, message: &str) {
+        self.cancel_auto_apply();
         self.banner.stop_timer();
         self.banner.revealer.set_reveal_child(false);
         *self.before.borrow_mut() = None;
@@ -1166,6 +1487,7 @@ impl App {
     }
 
     fn revert(self: &Rc<Self>) {
+        self.cancel_auto_apply();
         self.banner.stop_timer();
 
         let Some(layout) = self.before.borrow().clone() else {
@@ -1408,7 +1730,8 @@ impl App {
                 .position(|connector| *connector == output.connector)
                 .map(|position| position + 1)
                 .unwrap_or(order.len() + fallback + 1);
-            let row_box = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+            let row_box = gtk::Box::new(gtk::Orientation::Horizontal, 11);
+            let preview = gtk::Box::new(gtk::Orientation::Vertical, 0);
             let badge = gtk::Label::new(Some(&number.to_string()));
             let text = gtk::Box::new(gtk::Orientation::Vertical, 0);
             let name = label(&output.connector, "display-name");
@@ -1456,17 +1779,20 @@ impl App {
                 output.connector,
                 output.title()
             )));
-            badge.add_css_class("display-badge");
-            badge.set_size_request(21, 21);
+            badge.add_css_class("display-number");
             badge.set_halign(gtk::Align::Center);
             badge.set_valign(gtk::Align::Center);
             badge.set_xalign(0.5);
+            preview.add_css_class("display-preview");
+            preview.set_size_request(44, 31);
+            preview.set_valign(gtk::Align::Center);
+            preview.append(&badge);
             text.set_hexpand(true);
             text.set_valign(gtk::Align::Center);
             text.append(&name);
             text.append(&subtitle);
             text.append(&detail);
-            row_box.append(&badge);
+            row_box.append(&preview);
             row_box.append(&text);
             row_box.append(&status);
 
@@ -1554,6 +1880,7 @@ impl App {
         let (card, body) = cards::card();
         let title_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
 
+        card.add_css_class("display-hero");
         title_row.append(&label(&output.title(), "display-title"));
         title_row.append(&chip(&output.connector, false));
 
@@ -2494,7 +2821,77 @@ impl App {
             Some("Start the resolution list with 640 × 480 and its neighbours visible."),
             &show,
         ));
+
+        let auto = gtk::Switch::new();
+
+        auto.set_active(self.auto_apply.get());
+
+        let weak = Rc::downgrade(self);
+
+        auto.connect_active_notify(move |switch| {
+            if let Some(app) = weak.upgrade() {
+                app.set_auto_apply(switch.is_active());
+            }
+        });
+        body.append(&row(
+            "Apply changes automatically",
+            Some("Apply 0.9 seconds after an edit stops.  The Keep/Revert countdown still runs, so a layout that makes the screen unusable can still be undone."),
+            &auto,
+        ));
         self.options.append(&behaviour);
+
+        let (canvas_card, body) = titled_card(
+            "Canvas",
+            Some("The arrangement's backdrop, and what a display shows inside it."),
+        );
+        let grim = preview::available();
+        let preview_switch = gtk::Switch::new();
+
+        preview_switch.set_active(self.preview.get());
+        preview_switch.set_sensitive(grim);
+
+        let refresh = gtk::Button::with_label("Refresh preview");
+
+        refresh.add_css_class("pill");
+        refresh.set_sensitive(grim && self.preview.get());
+
+        let weak = Rc::downgrade(self);
+        let refresh_for_switch = refresh.clone();
+        let switch_for_result = preview_switch.clone();
+
+        preview_switch.connect_active_notify(move |switch| {
+            if let Some(app) = weak.upgrade() {
+                app.set_preview(switch.is_active());
+                refresh_for_switch.set_sensitive(switch.is_active());
+
+                if switch.is_active() && !app.preview.get() {
+                    switch_for_result.set_active(false);
+                }
+            }
+        });
+
+        let weak = Rc::downgrade(self);
+
+        refresh.connect_clicked(move |_| {
+            if let Some(app) = weak.upgrade() {
+                app.refresh_preview();
+            }
+        });
+        body.append(&row(
+            "Show screen contents",
+            Some(if grim {
+                "Capture each display with grim and draw it inside its bezel.  Off by default; it refreshes every five seconds while this window is active, and Refresh takes one now."
+            } else {
+                "Install grim to draw each display's own contents inside its bezel."
+            }),
+            &preview_switch,
+        ));
+
+        let preview_actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+
+        preview_actions.append(&refresh);
+        body.append(&preview_actions);
+        self.options.append(&canvas_card);
 
         let (startup_card, body) = titled_card(
             "Startup",

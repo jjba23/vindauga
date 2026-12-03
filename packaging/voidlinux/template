@@ -1,0 +1,39 @@
+# Template file for 'vindauga'
+#
+# SPDX-License-Identifier: MIT
+# Copyright © Josep Bigorra <jjbigorra@gmail.com>
+#
+# vindauga is a GTK4 display configuration studio that carries its own Scheme
+# settings language, so a Void package needs the GTK stack, Guile and the
+# Wayland client libraries and nothing else.  It configures a compositor
+# through niri's IPC or wlr-output-management and never starts a daemon.
+#
+# Copy this file to void-packages/srcpkgs/vindauga/template, fill the checksum
+# with `xgensum -i vindauga`, then `./xbps-src pkg vindauga`.  A template cannot
+# hold the checksum of the archive that would contain it, so it stays empty
+# until the release that ships this directory is tagged.
+pkgname=vindauga
+version=0.3.0
+revision=1
+build_style=cargo
+hostmakedepends="pkg-config"
+makedepends="cairo-devel gtk4-devel gtk4-layer-shell-devel guile-devel wayland-devel"
+depends="cairo gtk4 gtk4-layer-shell guile hicolor-icon-theme wayland"
+short_desc="Display configuration studio for Wayland desktops"
+maintainer="Josep Bigorra <jjbigorra@gmail.com>"
+license="MIT"
+homepage="https://github.com/jjba23/vindauga"
+changelog="https://raw.githubusercontent.com/jjba23/vindauga/trunk/NEWS.org"
+distfiles="${homepage}/archive/refs/tags/v${version}.tar.gz"
+checksum=
+
+do_install() {
+	# scripts/install.sh stages the binary, the (vindauga config) settings
+	# language, the documents, the desktop entry and the icon under one
+	# prefix: the same tree the Guix and Nix recipes install.  The cargo build
+	# style compiles into target/$RUST_TARGET/release, and --binary names that
+	# binary so nothing is built a second time.  The licence and the README
+	# arrive with it, so vlicense and vdoc would only copy the same bytes.
+	scripts/install.sh --prefix=/usr --destdir="${DESTDIR}" \
+		--binary="target/${RUST_TARGET}/release/${pkgname}"
+}
