@@ -127,7 +127,6 @@ fn is_enabled() -> bool {
 pub fn status() -> Status {
     let unit = systemd_path();
     let desktop = xdg_path();
-    let available = systemd_available();
     let usable = use_systemd();
 
     // An enabled service is the strongest answer.  A disabled unit beside a
@@ -148,7 +147,7 @@ pub fn status() -> Status {
         };
     }
 
-    if unit.is_file() || available {
+    if usable {
         Status {
             enabled: false,
             method: Method::Systemd,
@@ -239,23 +238,32 @@ pub fn enable(executable: &Path, dry_run: bool) -> Result<Status, String> {
             });
         }
 
-        // If this replaces an older unit, keep its bytes so a failed enable
-        // does not destroy a working login restore.
+        // If this replaces an older unit, keep its bytes and whether it was
+        // enabled so a failed replacement does not destroy a working login
+        // restore.
         let previous = std::fs::read(&path).ok();
+        let was_enabled = previous.is_some() && is_enabled();
 
         write(&path, &contents)?;
 
         if let Err(error) = run_systemctl(&["daemon-reload"])
             .and_then(|()| run_systemctl(&["enable", SERVICE_NAME]))
         {
-            // enable can fail after it has created the wants symlink.  Remove
-            // the link and put the old unit back; the existing XDG entry, if
-            // any, was deliberately left alone until this point.
-            let _ = run_systemctl(&["disable", SERVICE_NAME]);
-
+            // enable can fail after it has created the wants symlink.  Put the
+            // old unit back and restore its enabled/disabled state; the
+            // existing XDG entry, if any, was deliberately left alone until
+            // this point.
             if let Some(previous) = previous {
                 let _ = std::fs::write(&path, previous);
+                let _ = run_systemctl(&["daemon-reload"]);
+
+                if was_enabled {
+                    let _ = run_systemctl(&["enable", SERVICE_NAME]);
+                } else {
+                    let _ = run_systemctl(&["disable", SERVICE_NAME]);
+                }
             } else {
+                let _ = run_systemctl(&["disable", SERVICE_NAME]);
                 let _ = remove(&path);
             }
 

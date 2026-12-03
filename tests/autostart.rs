@@ -38,19 +38,19 @@ impl Sandbox {
         }
 
         let systemctl = fake_bin.join("systemctl");
-
-        fs::write(
-            &systemctl,
-            "#!/bin/sh\n\
+        let script = format!(
+            "#!{}\n\
              case \"$*\" in\n\
                *show-environment*) exit 0 ;;\n\
-               *is-enabled*) exit \"${FAKE_IS_ENABLED:-0}\" ;;\n\
-               *enable*) exit \"${FAKE_ENABLE_STATUS:-0}\" ;;\n\
-               *disable*) exit \"${FAKE_DISABLE_STATUS:-0}\" ;;\n\
-               *is-active*) exit \"${FAKE_TARGET_STATUS:-0}\" ;; *) exit 0 ;;\n\
+               *is-enabled*) exit \"${{FAKE_IS_ENABLED:-0}}\" ;;\n\
+               *enable*) exit \"${{FAKE_ENABLE_STATUS:-0}}\" ;;\n\
+               *disable*) exit \"${{FAKE_DISABLE_STATUS:-0}}\" ;;\n\
+               *is-active*) exit \"${{FAKE_TARGET_STATUS:-0}}\" ;; *) exit 0 ;;\n\
              esac\n",
-        )
-        .expect("write fake systemctl");
+            find_shell().display()
+        );
+
+        fs::write(&systemctl, script).expect("write fake systemctl");
 
         #[cfg(unix)]
         {
@@ -114,6 +114,25 @@ impl Drop for Sandbox {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.root);
     }
+}
+
+/// The test process's PATH is the one a Guix build gives it; `/bin/sh` is not
+/// guaranteed to exist inside a build sandbox, so name the absolute shell that
+/// is actually available.
+fn find_shell() -> PathBuf {
+    for name in ["bash", "sh"] {
+        if let Some(path) = std::env::var_os("PATH") {
+            for directory in std::env::split_paths(&path) {
+                let candidate = directory.join(name);
+
+                if candidate.is_file() {
+                    return candidate;
+                }
+            }
+        }
+    }
+
+    PathBuf::from("/bin/sh")
 }
 
 fn stderr(output: &Output) -> String {

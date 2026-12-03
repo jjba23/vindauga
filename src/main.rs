@@ -60,7 +60,7 @@ Examples:
   vindauga                          arrange on screen and press Apply
   vindauga dump                     print the arrangement as a profile form
   vindauga apply desk                put the desk profile back
-  vindauga restore                  what the last Apply saved, at login
+  vindauga restore                  what the last Keep saved, at login
   vindauga identify                 find out which screen is DP-1
 ";
 

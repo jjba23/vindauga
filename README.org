@@ -273,7 +273,7 @@ vindauga list            # what the compositor reports
 vindauga identify        # which screen is which
 vindauga dump            # the current arrangement as a Scheme profile
 vindauga apply desk      # apply the profile called desk
-vindauga restore         # what the last Apply saved, at login
+vindauga restore         # what the last Keep saved, at login
 vindauga autostart enable # do that automatically at login
 #+end_src
 

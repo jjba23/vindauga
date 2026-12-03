@@ -8,8 +8,8 @@ Settings now come back by themselves after a restart.
 
 ** Startup
 - The first *Keep* installs and enables a systemd user service for
-  =graphical-session.target=, or an XDG autostart entry on a session without a
-  systemd user manager.  *Restore my layout at login* on the Options page shows
+  =graphical-session.target=, or an XDG autostart entry on a session whose target
+  is not part of the user manager.  *Restore my layout at login* on the Options page shows
   the state and turns it off; a later Keep does not override that choice.
 - An arrangement is written to =layout.json= only when it is kept.  A Revert, or
   a window closed during the countdown, no longer becomes the next login.
@@ -17,8 +17,8 @@ Settings now come back by themselves after a restart.
   =--json= and =--dry-run=.
 - =vindauga restore --if-present= succeeds quietly when nothing has been saved,
   so a fresh account's login service is not a failed unit.  The service uses it.
-- Enabling is idempotent and removes the other form, so a session never runs
-  restore twice.  Disabling leaves =layout.json= in place.
+- Enabling is idempotent and removes the other form, so a session does not
+  normally run restore twice.  Disabling leaves =layout.json= in place.
 
 ** Displays
 - *Default for display* returns a panel to the resolution and refresh rate it
