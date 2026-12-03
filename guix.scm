@@ -2,6 +2,10 @@
 ;;
 ;; SPDX-License-Identifier: MIT
 ;; Copyright © Josep Bigorra <jjbigorra@gmail.com>
+;;
+;; Build it with the pinned channel, which supplies Rust 1.92+ for gtk4-rs and
+;; the GTK 4.16 stack:
+;;   guix time-machine --channels=channels.scm -- build -f guix.scm
 
 (use-modules (guix packages)
              (guix gexp)
@@ -13,7 +17,8 @@
              (gnu packages freedesktop)
              (gnu packages gtk)
              (gnu packages guile)
-             (gnu packages pkg-config))
+             (gnu packages pkg-config)
+             (gnu packages rust))
 
 (define %source-dir
   (dirname (current-filename)))
@@ -60,11 +65,11 @@
                (copy-file "assets/vindauga-logo.svg"
                           (string-append out
                                          "/share/icons/hicolor/scalable/apps/org.jointhefreeworld.vindauga.svg"))))))))
-    (native-inputs (list pkg-config))
+    (native-inputs (list pkg-config rust (list rust "cargo")))
     (inputs
      (append
       (cargo-inputs-from-lockfile "Cargo.lock")
-      (list guile gtk gtk4-layer-shell wayland)))
+      (list guile-3.0 gtk gtk4-layer-shell wayland)))
     (home-page "https://github.com/jjba23/vindauga")
     (synopsis "Display configuration studio for Wayland desktops")
     (description

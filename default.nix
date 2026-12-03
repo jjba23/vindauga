@@ -48,7 +48,11 @@ rustPlatform.buildRustPackage (finalAttrs: {
   installPhase = ''
     runHook preInstall
 
-    install -Dm755 target/release/vindauga $out/bin/vindauga
+    # cargo's Nix hook can build under a target-triple directory inside
+    # target/.  Find the binary rather than assuming target/release.
+    binary=$(find target -maxdepth 3 -type f -name vindauga -path '*/release/vindauga' | head -n 1)
+    test -n "$binary"
+    install -Dm755 "$binary" $out/bin/vindauga
     install -d $out/share/guile/site/3.0
     cp -R scheme/vindauga $out/share/guile/site/3.0/vindauga
     install -Dm644 README.org $out/share/doc/vindauga/README.org

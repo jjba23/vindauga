@@ -27,7 +27,7 @@ name = "vindauga"
 path = "src/main.rs"
 
 [dependencies]
-gtk = { package = "gtk4", version = "0.11.5", features = ["v4_18"] }
+gtk = { package = "gtk4", version = "0.11.5", features = ["v4_16"] }
 gtk4-layer-shell = "0.8.1"
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }

@@ -292,7 +292,13 @@ impl App {
         style::install(&provider, &palette);
 
         let backend_kind = backend.kind();
-        let backend_detail = backend.detail();
+        // niri's version report is two lines; the header is one.
+        let backend_detail = backend
+            .detail()
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .to_owned();
         let features = backend.features();
         let mut backend = backend;
         let outputs = backend.outputs();
@@ -349,6 +355,9 @@ impl App {
         let app_icon = gtk::Image::from_icon_name("video-display-symbolic");
         let app_title = label("vindauga", "app-name");
         let app_subtitle = label("", "app-subtitle");
+
+        app_subtitle.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        app_subtitle.set_max_width_chars(40);
         let title_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
         let app_box = gtk::Box::new(gtk::Orientation::Horizontal, 9);
 

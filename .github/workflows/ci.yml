@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright © 2026 Josep Bigorra <jjbigorra@gmail.com>
 
-# The suite needs GTK 4.18 and a Guile 3.0 development package, which the
+# The suite needs GTK 4.16 and a Guile 3.0 development package, which the
 # Ubuntu runner does not ship; the rolling Arch image does, so the job runs
 # there.  Nothing here needs a display: the tests link GTK but never open a
 # window.

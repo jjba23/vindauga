@@ -19,8 +19,8 @@
        (list rust "rust-src")
        gcc-toolchain
        pkg-config
-       guile
-       gtk4
+       guile-3.0
+       gtk
        gtk4-layer-shell
        wayland
        coreutils

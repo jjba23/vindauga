@@ -5,7 +5,7 @@
 #+language: en
 #+options: toc:nil num:nil
 
-[[./badges/version-0.1.0.svg]] [[./badges/license-mit.svg]] [[./badges/rust-1.92+.svg]] [[./badges/gtk-4.18+.svg]] [[./badges/guile-3.0.svg]] [[./badges/guix-guix-scm.svg]] [[./badges/nix-default-nix.svg]] [[./badges/cargo-test.svg]]
+[[./badges/version-0.1.0.svg]] [[./badges/license-mit.svg]] [[./badges/rust-1.92+.svg]] [[./badges/gtk-4.16+.svg]] [[./badges/guile-3.0.svg]] [[./badges/guix-guix-scm.svg]] [[./badges/nix-default-nix.svg]] [[./badges/cargo-test.svg]]
 
 #+attr_html: :width 132
 [[file:assets/vindauga-logo.svg]]
@@ -35,7 +35,7 @@ does its own reading and writing, and every Apply can be taken back.
 | *How to start it*     | =vindauga= — the window, with no arguments              |
 | *How to change it*    | write =~/.config/vindauga/settings.scm=, or use the window |
 
-MIT licensed · Rust 1.92+ · GTK 4.18+ · GNU Guile 3.0 · packaged for Guix and Nix.
+MIT licensed · Rust 1.92+ · GTK 4.16+ · GNU Guile 3.0 · packaged for Guix and Nix.
 
 #+toc: headlines 2
 
@@ -163,7 +163,7 @@ does nothing, because a settings window that lies is worse than one that explain
 |-----------------------------+----------------------------------------------------------------|
 | Linux + Wayland             | a display program has nothing to configure on X11               |
 | niri 25.05+ *or* a compositor with =wlr-output-management= | the runtime output control |
-| GTK 4.18 or newer           | the window and the identify overlays                            |
+| GTK 4.16 or newer           | the window and the identify overlays                            |
 | =gtk4-layer-shell=          | overlay surfaces for Identify (the main window is ordinary GTK) |
 | GNU Guile 3.0               | /build/ dependency: =guile-3.0.pc=, because vindauga evaluates its own settings |
 | Rust 1.92+                  | to build from source (edition 2024)                             |
@@ -229,10 +229,11 @@ guix time-machine --channels=channels.scm -- package -f guix.scm
 #+end_src
 
 =manifest.scm= is the development environment — Rust, Guile, GTK and friends —
-not the program:
+not the program.  Use the same pinned channel, because the GTK4 Rust bindings
+need Rust 1.92 and the distribution's current Rust may be older:
 
 #+begin_src sh
-guix shell -m manifest.scm
+guix time-machine --channels=channels.scm -- shell -m manifest.scm
 #+end_src
 
 ** Nix

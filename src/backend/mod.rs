@@ -87,13 +87,6 @@ impl Kind {
             Kind::Wlr => "wlr-output-management",
         }
     }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Kind::Niri => "Niri",
-            Kind::Wlr => "wlr-output-management",
-        }
-    }
 }
 
 /// One compositor connection.

@@ -54,9 +54,10 @@ pub fn show(application: &gtk::Application, outputs: &[Output], seconds: u32, _p
         };
         let window = gtk::Window::new();
         let content = content(number, output);
+        let geometry = monitor.geometry();
 
         window.set_decorated(false);
-        window.set_resizable(false);
+        window.set_default_size(geometry.width(), geometry.height());
         window.set_application(Some(application));
         window.add_css_class("vindauga");
         window.add_css_class("identify");
@@ -73,6 +74,10 @@ pub fn show(application: &gtk::Application, outputs: &[Output], seconds: u32, _p
             window.set_exclusive_zone(-1);
             window.set_keyboard_mode(gtk4_layer_shell::KeyboardMode::None);
         } else {
+            // A normal XWayland/X11 window needs to be resizable to be made
+            // fullscreen; layer-shell is the only path that uses an overlay
+            // surface, so this is the fallback for everything else.
+            window.set_resizable(true);
             window.fullscreen_on_monitor(&monitor);
         }
 

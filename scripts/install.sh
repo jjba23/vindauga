@@ -84,7 +84,9 @@ else
   if [[ $build -eq 1 ]]; then
     cargo build --locked --release --bin vindauga
   fi
-  binary=$source_root/target/release/vindauga
+  target_dir=${CARGO_TARGET_DIR:-$source_root/target}
+  target_suffix=${CARGO_BUILD_TARGET:+$CARGO_BUILD_TARGET/}
+  binary=$target_dir/${target_suffix}release/vindauga
 fi
 
 [[ -x "$binary" ]] || {
