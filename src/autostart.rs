@@ -34,6 +34,15 @@ pub enum Method {
 }
 
 impl Method {
+    /// The stable value scripts should match.
+    pub fn key(self) -> &'static str {
+        match self {
+            Method::Systemd => "systemd",
+            Method::Xdg => "xdg",
+        }
+    }
+
+    /// The value a person should read.
     pub fn label(self) -> &'static str {
         match self {
             Method::Systemd => "systemd user service",
@@ -91,6 +100,21 @@ pub fn systemd_available() -> bool {
         .unwrap_or(false)
 }
 
+/// Whether this session actually starts `graphical-session.target`.  A user
+/// manager alone is not enough: on a session that never reaches the target, a
+/// unit wanted by it would never run.
+fn systemd_target_active() -> bool {
+    Command::new("systemctl")
+        .args(["--user", "is-active", "--quiet", GRAPHICAL_TARGET])
+        .output()
+        .map(|output| output.status.success())
+        .unwrap_or(false)
+}
+
+fn use_systemd() -> bool {
+    systemd_available() && systemd_target_active()
+}
+
 fn is_enabled() -> bool {
     Command::new("systemctl")
         .args(["--user", "is-enabled", SERVICE_NAME])
@@ -102,16 +126,19 @@ fn is_enabled() -> bool {
 /// Read the current integration without changing anything.
 pub fn status() -> Status {
     let unit = systemd_path();
+    let desktop = xdg_path();
+    let available = systemd_available();
+    let usable = use_systemd();
 
-    if unit.is_file() {
+    // An enabled service is the strongest answer.  A disabled unit beside a
+    // working XDG entry must not hide the entry that will actually run.
+    if unit.is_file() && usable && is_enabled() {
         return Status {
-            enabled: systemd_available() && is_enabled(),
+            enabled: true,
             method: Method::Systemd,
             path: unit,
         };
     }
-
-    let desktop = xdg_path();
 
     if desktop.is_file() {
         return Status {
@@ -121,7 +148,7 @@ pub fn status() -> Status {
         };
     }
 
-    if systemd_available() {
+    if unit.is_file() || available {
         Status {
             enabled: false,
             method: Method::Systemd,
@@ -199,7 +226,7 @@ fn exec_arg(executable: &Path) -> String {
 ///
 /// `dry_run` reports the file and its contents without touching the system.
 pub fn enable(executable: &Path, dry_run: bool) -> Result<Status, String> {
-    if systemd_available() {
+    if use_systemd() {
         let path = systemd_path();
         let contents = unit(executable);
 
@@ -212,20 +239,35 @@ pub fn enable(executable: &Path, dry_run: bool) -> Result<Status, String> {
             });
         }
 
+        // If this replaces an older unit, keep its bytes so a failed enable
+        // does not destroy a working login restore.
+        let previous = std::fs::read(&path).ok();
+
         write(&path, &contents)?;
-        // A stale XDG entry would run restore a second time.
-        remove(&xdg_path());
 
         if let Err(error) = run_systemctl(&["daemon-reload"])
             .and_then(|()| run_systemctl(&["enable", SERVICE_NAME]))
         {
             // enable can fail after it has created the wants symlink.  Remove
-            // both the unit and the link so a retry starts clean.
+            // the link and put the old unit back; the existing XDG entry, if
+            // any, was deliberately left alone until this point.
             let _ = run_systemctl(&["disable", SERVICE_NAME]);
-            remove(&path);
+
+            if let Some(previous) = previous {
+                let _ = std::fs::write(&path, previous);
+            } else {
+                let _ = remove(&path);
+            }
+
             return Err(format!(
                 "could not enable the systemd user service: {error}"
             ));
+        }
+
+        // Only now is the systemd service known to be enabled.  A stale XDG
+        // entry would run restore a second time.
+        if let Err(error) = remove(&xdg_path()) {
+            eprintln!("vindauga: {error}");
         }
 
         return Ok(Status {
@@ -248,7 +290,16 @@ pub fn enable(executable: &Path, dry_run: bool) -> Result<Status, String> {
     }
 
     write(&path, &contents)?;
-    remove(&systemd_path());
+
+    if systemd_path().is_file() {
+        if systemd_available() {
+            let _ = run_systemctl(&["disable", SERVICE_NAME]);
+        }
+
+        if let Err(error) = remove(&systemd_path()) {
+            eprintln!("vindauga: {error}");
+        }
+    }
 
     Ok(Status {
         enabled: true,
@@ -278,17 +329,34 @@ pub fn disable(dry_run: bool) -> Result<Status, String> {
         return Ok(status());
     }
 
-    if unit.is_file() && systemd_available() {
-        let _ = run_systemctl(&["disable", SERVICE_NAME]);
-        remove(&unit);
+    let mut errors = Vec::new();
+
+    if unit.is_file() {
+        if systemd_available()
+            && let Err(error) = run_systemctl(&["disable", SERVICE_NAME])
+        {
+            // The unit may simply have been disabled already; removing the
+            // file is still the right outcome.  Keep the detail for stderr,
+            // not for a failure the caller cannot act on.
+            eprintln!("vindauga: {error}");
+        }
+
+        if let Err(error) = remove(&unit) {
+            errors.push(error);
+        }
+
         let _ = run_systemctl(&["daemon-reload"]);
-    } else {
-        remove(&unit);
     }
 
-    remove(&desktop);
+    if let Err(error) = remove(&desktop) {
+        errors.push(error);
+    }
 
-    Ok(status())
+    if errors.is_empty() {
+        Ok(status())
+    } else {
+        Err(errors.join("; "))
+    }
 }
 
 fn write(path: &Path, contents: &str) -> Result<(), String> {
@@ -302,11 +370,11 @@ fn write(path: &Path, contents: &str) -> Result<(), String> {
         .map_err(|error| format!("could not write {}: {error}", path.display()))
 }
 
-fn remove(path: &Path) {
-    if let Err(error) = std::fs::remove_file(path)
-        && error.kind() != std::io::ErrorKind::NotFound
-    {
-        eprintln!("vindauga: could not remove {}: {error}", path.display());
+fn remove(path: &Path) -> Result<(), String> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(format!("could not remove {}: {error}", path.display())),
     }
 }
 

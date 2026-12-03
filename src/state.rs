@@ -11,10 +11,10 @@
 //!   snapping) and the window's own size.  The settings file provides the
 //!   starting values; what the window remembers wins afterwards, because it is
 //!   the more recent instruction.
-//! - `layout.json` holds the last arrangement that was applied, so
-//!   `vindauga restore` can put a dock's two screens back at login.  A
-//!   compositor forgets a runtime change at logout; this is the file that
-//!   remembers it.
+//! - `layout.json` holds the last arrangement that was kept, so `vindauga
+//!   restore` can put a dock's two screens back at login.  A compositor forgets
+//!   a runtime change at logout; this is the file that remembers it.  Applying
+//!   does not write it until Keep, so a reverted layout is never restored.
 //!
 //! Neither is configuration: deleting either one is safe and returns the
 //! studio to its settings file and defaults.
@@ -59,6 +59,9 @@ pub struct UiState {
     pub confirm_seconds: Option<u32>,
     pub show_all_modes: Option<bool>,
     pub identify_seconds: Option<u32>,
+    /// Whether the first Keep has already offered to restore at login.  Once
+    /// set, turning the feature off is a choice the window respects.
+    pub login_restore_offered: Option<bool>,
     pub window_width: Option<i32>,
     pub window_height: Option<i32>,
     pub selected: Option<String>,
@@ -126,7 +129,7 @@ impl UiState {
     }
 }
 
-/// The last arrangement that was applied.
+/// The last arrangement that was kept.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SavedLayout {
     #[serde(default)]

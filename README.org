@@ -33,7 +33,7 @@ does its own reading and writing, and every Apply can be taken back.
 | *Who it is for*       | niri, LabWC, Sway, River and Wayfire users               |
 | *Why you want it*     | drag-and-drop arrangement, every mode and rate, Scheme profiles, and a Keep/Revert guard on every change |
 | *How to start it*     | =vindauga= — the window, with no arguments              |
-| *How to keep it*      | *Options → Startup* or =vindauga autostart enable=      |
+| *How to keep it*      | press *Keep* after Apply; *Options → Startup* can turn it off |
 | *How to change it*    | write =~/.config/vindauga/settings.scm=, or use the window |
 
 MIT licensed · Rust 1.92+ · GTK 4.16+ · GNU Guile 3.0 · packaged for Guix and Nix.
@@ -86,7 +86,7 @@ actually do. This is where vindauga stands today:
 | Main display                    | Modeled as the *origin* at logical (0, 0); neither backend has a primary concept, so vindauga makes the position explicit |
 | Turn a display off              | Yes — its settings are kept                                     |
 | Identify displays               | Yes — a large number and connector on every screen               |
-| Profiles                        | Named arrangements in Scheme, plus the last applied layout       |
+| Profiles                        | Named arrangements in Scheme, plus the last kept layout          |
 | Revert an unsafe change         | Yes — Keep/Revert countdown, 15 seconds by default               |
 | Variable refresh rate           | Yes on niri and on wlr-output-management v4                      |
 | Mirroring                       | *No* — neither protocol has it; see [[*What the backends cannot do][the limitation below]] |
@@ -133,9 +133,10 @@ does nothing, because a settings window that lies is worse than one that explain
   error: a dock profile is written for a dock that is not plugged in today.
 - *Copy as Scheme* on a declared profile, and *Copy profile* for the arrangement
   on screen, put a valid form on the clipboard ready to paste into the file.
-- The last applied arrangement is written to
+- A kept arrangement is written to
   =$XDG_STATE_HOME/vindauga/layout.json=, so =vindauga restore= can put it back
-  at login.
+  at login.  An arrangement that is reverted, or one whose countdown is still
+  running when the window closes, is not written.
 
 ** Identify
 - One large number per screen, with the connector and its current mode, on an
@@ -153,14 +154,19 @@ does nothing, because a settings window that lies is worse than one that explain
   change the countdown without editing the file.
 
 ** Startup and remembering
-- The last arrangement that was applied lives in =layout.json=; =vindauga
-  restore= puts it back without opening a window.
-- One switch on the Options page — *Restore my layout at login* — installs a
-  systemd user service (or an XDG autostart entry where there is no systemd user
-  manager), so a reboot lands on the same desk.
-- The same switch is =vindauga autostart enable=, =disable= and =status=, which
-  is what an installer or a script should call.  Enabling names the running
-  executable, so install vindauga to a stable path before turning it on.
+- The last arrangement you kept lives in =layout.json=; =vindauga restore= puts
+  it back without opening a window.  Revert leaves the previous arrangement in
+  that file, and closing the window during the countdown does not replace it.
+- The first *Keep* installs the login service as well, so a reboot lands on the
+  same desk without a second setup step.  *Options → Startup* shows whether it
+  is on and turns it off again; once you have made that choice, later Keeps do
+  not turn it back on.
+- The service is a systemd user unit (or an XDG autostart entry where the
+  target is not part of the session).  Enabling names the running executable, so a Keep
+  from a build in =target/= will not install a service; install vindauga to a
+  stable path and use the Options switch instead.
+- The same control is =vindauga autostart enable=, =disable= and =status=, which
+  is what an installer or a script should call.
 - =restore --if-present= exits quietly when nothing has been saved yet, which is
   what the login service runs on a fresh account.
 
@@ -405,12 +411,12 @@ origin, because neither backend has a "primary" concept to set.
 
 The settings file supplies the starting values. Choices made *in the window* —
 theme, accent, snapping, grid, countdown, identify duration, show-all, the
-selected display and the window size — are written to
-=$XDG_STATE_HOME/vindauga/ui.json= (=~/.local/state/vindauga/ui.json=) and win
-over the file afterwards, because they are the more recent instruction. The last
-applied arrangement is written to =layout.json= beside it. Neither file is
-configuration: deleting either returns the studio to its settings file and its
-defaults.
+selected display, the window size and whether login restore has been offered —
+are written to =$XDG_STATE_HOME/vindauga/ui.json=
+(=~/.local/state/vindauga/ui.json=) and win over the file afterwards, because
+they are the more recent instruction. The last kept arrangement is written to
+=layout.json= beside it. Neither file is configuration: deleting either returns
+the studio to its settings file and its defaults.
 
 * Backends
 
@@ -460,30 +466,34 @@ protocols either; those belong to the compositor or to the display itself.
    sent.
 2. Apply sends the whole layout. The arrangement that was there is kept in
    memory.
-3. The new arrangement is written to =layout.json=, and the banner offers *Keep*
-   and *Revert* with a countdown.
-4. Revert re-applies the previous arrangement. Keeping, or letting the countdown
-   finish without a revert, leaves the new one in place.
+3. The banner offers *Keep* and *Revert* with a countdown.  Nothing is written
+   to =layout.json= yet: a layout nobody keeps must not become the next login.
+4. *Keep* writes the new arrangement and stops the countdown.  If the countdown
+   reaches zero, Revert re-applies the previous arrangement and writes that one.
+   Closing the window before either choice leaves =layout.json= untouched.
 
 Open the Options page to change the countdown; =#:confirm-seconds 0= skips the
 countdown and keeps a layout immediately.
 
-To put the last saved arrangement back at login, open *Options → Startup* and
-switch on *Restore my layout at login*, or run:
+The first Keep turns on login restore by itself.  *Options → Startup* shows the
+result and can turn it off; the command-line equivalent is:
 
 #+begin_src sh
 vindauga autostart enable
 vindauga autostart status
 #+end_src
 
-When a systemd user manager is available, that writes
-=~/.config/systemd/user/vindauga-restore.service=, enables it for
-=graphical-session.target=, and reloads the user manager.  The service starts
-after the graphical session exists, so the compositor and its socket are ready
-when =vindauga restore --if-present= runs.  Without systemd it writes
-=~/.config/autostart/vindauga-restore.desktop= instead.  =disable= removes both
-and leaves =layout.json= alone, and =-n= or =--dry-run= prints what would be
-written without changing anything.
+When a systemd user manager is available *and this session starts
+=graphical-session.target=*, that writes
+=~/.config/systemd/user/vindauga-restore.service=, enables it for the target,
+and reloads the user manager.  The service is wanted by the target and ordered
+after it, so the compositor and its socket exist by the time
+=vindauga restore --if-present= runs.  Otherwise it writes
+=~/.config/autostart/vindauga-restore.desktop=, which runs only in a session
+that reads XDG autostart; a session-specific startup line remains the reliable
+fallback where neither convention is followed.  =disable= removes both and leaves
+=layout.json= alone, and =-n= or =--dry-run= prints what would be written
+without changing anything.
 
 =vindauga restore= with no name prefers =#:default-profile= when the file sets
 one, and otherwise applies the arrangement in =layout.json=. Use

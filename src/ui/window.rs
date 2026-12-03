@@ -141,6 +141,7 @@ pub struct App {
     subtitle: gtk::Label,
     banner: Banner,
     before: RefCell<Option<Layout>>,
+    pending: RefCell<Option<Layout>>,
     config_path: PathBuf,
     startup_notice: RefCell<Option<String>>,
     swatches: RefCell<Vec<(String, gtk::Button)>>,
@@ -445,6 +446,7 @@ impl App {
             subtitle: app_subtitle,
             banner,
             before: RefCell::new(None),
+            pending: RefCell::new(None),
             config_path,
             startup_notice: RefCell::new(notice),
             swatches: RefCell::new(Vec::new()),
@@ -583,9 +585,7 @@ impl App {
 
         self.banner.keep.connect_clicked(move |_| {
             if let Some(app) = weak.upgrade() {
-                app.banner.stop_timer();
-                app.banner.revealer.set_reveal_child(false);
-                *app.before.borrow_mut() = None;
+                app.keep_applied("Layout kept.");
             }
         });
 
@@ -1007,6 +1007,7 @@ impl App {
                 // some of the layout is already on screen.  Revert needs the
                 // arrangement that was there, so it is kept even here.
                 *self.before.borrow_mut() = Some(before);
+                *self.pending.borrow_mut() = None;
                 self.set_banner(
                     BannerKind::Error,
                     &format!(
@@ -1023,26 +1024,95 @@ impl App {
 
     fn after_apply(self: &Rc<Self>, layout: Layout, before: Layout, message: &str) {
         self.reload_outputs();
-        self.record_applied(layout);
+        self.adopt_applied(layout.clone());
 
         *self.before.borrow_mut() = Some(before);
+        *self.pending.borrow_mut() = Some(layout);
         self.sync_all();
         self.confirm(message);
     }
 
-    /// Make the accepted layout what the window shows, and what the next login
-    /// will restore.  A profile Apply and a Revert both go through here, so the
-    /// canvas, the sheet and the Apply button cannot drift away from the
-    /// compositor.
-    fn record_applied(&self, layout: Layout) {
+    /// Make the accepted layout what the window shows.  It is not written to
+    /// layout.json until Keep: a countdown that ends in Revert, or a window
+    /// closed mid-countdown, must not become the next login's arrangement.
+    /// A profile Apply and a Revert both go through here, so the canvas, the
+    /// sheet and the Apply button cannot drift away from the compositor.
+    fn adopt_applied(&self, layout: Layout) {
         self.editor.borrow_mut().adopt(layout.clone());
-        self.editor.borrow_mut().save_applied(layout.clone());
+        self.editor.borrow_mut().save_applied(layout);
+    }
 
+    /// Write a layout to layout.json, where `vindauga restore` reads it.
+    fn commit_layout(&self, layout: Layout) -> Result<(), String> {
         let backend = self.backend.borrow().kind().name().to_owned();
-        let saved = SavedLayout::new(&backend, layout);
 
-        if let Err(error) = saved.save() {
-            eprintln!("vindauga: {error}");
+        SavedLayout::new(&backend, layout).save()
+    }
+
+    /// Keep is the consent that makes the arrangement the login layout.  It
+    /// writes the layout the backend accepted, not later edits made while the
+    /// countdown was still on screen.
+    fn keep_applied(self: &Rc<Self>, message: &str) {
+        self.banner.stop_timer();
+        self.banner.revealer.set_reveal_child(false);
+        *self.before.borrow_mut() = None;
+
+        let layout = self
+            .pending
+            .borrow_mut()
+            .take()
+            .unwrap_or_else(|| self.editor.borrow().layout());
+
+        match self.commit_layout(layout) {
+            Ok(()) => {
+                let message = self.maybe_enable_login_restore(message);
+
+                self.set_banner(BannerKind::Success, &message, false, false);
+            }
+            Err(error) => self.set_banner(
+                BannerKind::Error,
+                &format!("{message}  It could not be saved for the next login: {error}"),
+                false,
+                false,
+            ),
+        }
+    }
+
+    /// The first Keep installs the login restore as well, so remembering a
+    /// layout takes no second trip to Options.  The choice is recorded before
+    /// the attempt: turning the feature off afterwards is respected, and a
+    /// failed attempt is not retried on every Apply.
+    fn maybe_enable_login_restore(self: &Rc<Self>, message: &str) -> String {
+        if self.ui.borrow().login_restore_offered.unwrap_or(false) {
+            return message.to_owned();
+        }
+
+        self.ui.borrow_mut().login_restore_offered = Some(true);
+        self.persist();
+
+        if autostart::status().enabled {
+            return message.to_owned();
+        }
+
+        // A build in target/ is not a path the next login can rely on.  Leave
+        // it to a person who has installed the binary to turn this on.
+        let Some(executable) = stable_executable() else {
+            return format!(
+                "{message}  Install vindauga to a stable path, then turn on Restore at login in Options."
+            );
+        };
+
+        match autostart::enable(&executable, false) {
+            Ok(_) => {
+                format!("{message}  Restore at login is on; Options → Startup can turn it off.")
+            }
+            Err(error) => {
+                eprintln!("vindauga: could not enable login restore: {error}");
+
+                format!(
+                    "{message}  Turn on Restore at login in Options to keep it across restarts."
+                )
+            }
         }
     }
 
@@ -1050,14 +1120,14 @@ impl App {
         let seconds = self.settings.borrow().confirm_seconds;
 
         if seconds == 0 {
-            self.set_banner(BannerKind::Success, message, false, false);
+            self.keep_applied(message);
 
             return;
         }
 
         self.set_banner(
             BannerKind::Info,
-            &format!("{message} Keeping it in {seconds}s."),
+            &format!("{message} Reverting in {seconds}s — press Keep to keep it."),
             true,
             true,
         );
@@ -1086,7 +1156,7 @@ impl App {
 
             remaining.set(left - 1);
             app.banner.label.set_text(&format!(
-                "Layout applied. Keeping it in {left}s — press Keep, or Revert now."
+                "Layout applied. Reverting in {left}s — press Keep to keep it, or Revert now."
             ));
 
             glib::ControlFlow::Continue
@@ -1108,15 +1178,30 @@ impl App {
         match result {
             Ok(()) => {
                 *self.before.borrow_mut() = None;
+                *self.pending.borrow_mut() = None;
                 self.reload_outputs();
-                self.record_applied(layout);
+                self.adopt_applied(layout.clone());
+                let saved = self.commit_layout(layout);
+
                 self.sync_all();
-                self.set_banner(
-                    BannerKind::Success,
-                    "Reverted to the previous arrangement.",
-                    false,
-                    false,
-                );
+
+                match saved {
+                    Ok(()) => self.set_banner(
+                        BannerKind::Success,
+                        "Reverted to the previous arrangement.",
+                        false,
+                        false,
+                    ),
+                    Err(error) => self.set_banner(
+                        BannerKind::Error,
+                        &format!(
+                            "Reverted to the previous arrangement, but could not save it for \
+                             the next login: {error}"
+                        ),
+                        false,
+                        false,
+                    ),
+                }
             }
             Err(error) => self.set_banner(
                 BannerKind::Error,
@@ -1166,6 +1251,7 @@ impl App {
             Ok(()) => self.after_apply(layout, before, &message),
             Err(error) => {
                 *self.before.borrow_mut() = Some(before);
+                *self.pending.borrow_mut() = None;
                 self.set_banner(
                     BannerKind::Error,
                     &format!(
@@ -2444,6 +2530,8 @@ impl App {
 
             match result {
                 Ok(status) => {
+                    app.ui.borrow_mut().login_restore_offered = Some(true);
+                    app.persist();
                     detail.set_text(&status.describe());
                     app.set_banner(
                         BannerKind::Info,
@@ -2524,6 +2612,20 @@ impl App {
         body.append(&buttons);
         self.options.append(&session);
         self.sync_swatches();
+    }
+}
+
+/// The binary a login service may point at.  A cargo build in target/ is
+/// temporary, so a Keep from one does not install a service that would fail at
+/// the next login; `vindauga autostart enable` remains an explicit override.
+fn stable_executable() -> Option<PathBuf> {
+    let path = std::env::current_exe().ok()?;
+    let text = path.to_string_lossy();
+
+    if text.contains("/target/") || text.contains("/.cargo/") {
+        None
+    } else {
+        Some(path)
     }
 }
 

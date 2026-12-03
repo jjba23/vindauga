@@ -277,6 +277,12 @@ fn run() -> Result<glib::ExitCode, String> {
                     let status = vindauga::autostart::disable(options.dry_run)?;
 
                     if !options.dry_run {
+                        // A CLI disable is a choice too: the first Keep in the
+                        // window must not quietly turn the service back on.
+                        let mut ui = UiState::load();
+
+                        ui.login_restore_offered = Some(true);
+                        ui.save();
                         print_autostart(&status, options.json);
                     }
                 }
@@ -737,7 +743,8 @@ fn print_autostart(status: &vindauga::autostart::Status, json: bool) {
             "{}",
             serde_json::json!({
                 "enabled": status.enabled,
-                "method": status.method.label(),
+                "method": status.method.key(),
+                "label": status.method.label(),
                 "path": status.path,
             })
         );
