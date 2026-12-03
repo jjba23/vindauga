@@ -44,6 +44,7 @@ const ZOOM_STEP: f64 = 1.25;
 struct Drag {
     connector: String,
     origin: (i32, i32),
+    fit: Fit,
 }
 
 #[derive(Clone, Copy)]
@@ -70,6 +71,7 @@ pub struct Canvas {
     pan_drag: RefCell<Option<PanDrag>>,
     on_select: RefCell<Option<SelectCallback>>,
     on_commit: RefCell<Option<CommitCallback>>,
+    on_gesture: RefCell<Option<CommitCallback>>,
     on_view: RefCell<Option<ViewCallback>>,
 }
 
@@ -106,6 +108,7 @@ impl Canvas {
             pan_drag: RefCell::new(None),
             on_select: RefCell::new(None),
             on_commit: RefCell::new(None),
+            on_gesture: RefCell::new(None),
             on_view: RefCell::new(None),
         });
 
@@ -223,6 +226,12 @@ impl Canvas {
         *self.on_commit.borrow_mut() = Some(callback);
     }
 
+    /// Called when a display drag begins, before any movement.  The window uses
+    /// it to drop a pending automatic apply rather than let it land mid-gesture.
+    pub fn set_on_gesture(&self, callback: CommitCallback) {
+        *self.on_gesture.borrow_mut() = Some(callback);
+    }
+
     /// Called with the zoom percentage whenever the view changes, so a label
     /// beside the zoom buttons can follow it without the canvas knowing GTK.
     pub fn set_on_view(&self, callback: ViewCallback) {
@@ -307,6 +316,10 @@ impl Canvas {
             return;
         };
 
+        if let Some(callback) = self.on_gesture.borrow().clone() {
+            callback();
+        }
+
         if let Some(callback) = self.on_select.borrow().clone() {
             callback(&connector);
         }
@@ -324,6 +337,10 @@ impl Canvas {
         *self.drag.borrow_mut() = Some(Drag {
             connector,
             origin: (screen.rect.x, screen.rect.y),
+            // Moving a display can change the fitted bounds.  Keep the mapping
+            // that was under the pointer when the drag started; otherwise the
+            // scale changes and the display lags or jumps under the cursor.
+            fit: self.fit.get(),
         });
         self.area.set_cursor_from_name(Some("grabbing"));
     }
@@ -332,7 +349,7 @@ impl Canvas {
         let Some(drag) = self.drag.borrow().clone() else {
             return;
         };
-        let fit = self.fit.get();
+        let fit = drag.fit;
         let (snap, grid) = {
             let settings = self.settings.borrow();
 

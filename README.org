@@ -142,7 +142,8 @@ does nothing, because a settings window that lies is worse than one that explain
 - *Names* shows or hides the connector labels inside the displays.
 - *Show screen contents* on the Options page draws each display's own picture,
   captured with =grim=, inside its bezel; it refreshes every five seconds while
-  the window is active, and *Refresh preview* takes one immediately.
+  the window is active, and *Refresh preview* takes one immediately.  Captures
+  run in a worker, so a slow compositor cannot delay the Keep/Revert countdown.
 - A display dropped on another is pushed clear by the shortest move, so the
   layout handed to the compositor never overlaps.
 - *Row* and *Column* arrange everything in one step; *Make origin* moves the

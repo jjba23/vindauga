@@ -20,6 +20,7 @@
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 
 use gtk::glib;
@@ -39,6 +40,11 @@ use crate::model::{Layout, Mode, Transform, Vrr};
 use crate::preview;
 use crate::settings::{self, profile_as_scheme};
 use crate::state::{SavedLayout, UiState};
+
+/// A capture result tagged with the request it belongs to, so a late worker
+/// cannot draw over a newer view.
+type PreviewResult = (u64, Result<preview::CaptureBytes, String>);
+type PreviewReceiver = Receiver<PreviewResult>;
 
 const SWATCHES: [(&str, &str); 8] = [
     ("#ffffff", "swatch-white"),
@@ -143,6 +149,12 @@ pub struct App {
     subtitle: gtk::Label,
     preview: Cell<bool>,
     preview_source: RefCell<Option<glib::SourceId>>,
+    preview_switch: RefCell<Option<gtk::Switch>>,
+    preview_refresh: RefCell<Option<gtk::Button>>,
+    preview_generation: Cell<u64>,
+    preview_busy: Cell<bool>,
+    preview_channel: RefCell<Option<PreviewReceiver>>,
+    preview_poll: RefCell<Option<glib::SourceId>>,
     auto_apply: Cell<bool>,
     auto_source: RefCell<Option<glib::SourceId>>,
     banner: Banner,
@@ -458,6 +470,12 @@ impl App {
             subtitle: app_subtitle,
             preview: Cell::new(preview_enabled),
             preview_source: RefCell::new(None),
+            preview_switch: RefCell::new(None),
+            preview_refresh: RefCell::new(None),
+            preview_generation: Cell::new(0),
+            preview_busy: Cell::new(false),
+            preview_channel: RefCell::new(None),
+            preview_poll: RefCell::new(None),
             auto_apply: Cell::new(auto_apply),
             auto_source: RefCell::new(None),
             banner,
@@ -734,6 +752,14 @@ impl App {
         self.canvas.set_on_commit(Rc::new(move || {
             if let Some(app) = weak.upgrade() {
                 app.touched();
+            }
+        }));
+
+        let weak = Rc::downgrade(self);
+
+        self.canvas.set_on_gesture(Rc::new(move || {
+            if let Some(app) = weak.upgrade() {
+                app.cancel_auto_apply();
             }
         }));
 
@@ -1171,11 +1197,13 @@ impl App {
         *self.pending.borrow_mut() = Some(layout);
         self.sync_all();
 
+        // Start the safety countdown before asking for a capture: the new
+        // arrangement may be unreadable, and grim must never delay Revert.
+        self.confirm(message);
+
         if self.preview.get() {
             self.refresh_preview();
         }
-
-        self.confirm(message);
     }
 
     /// Apply an edit after the pointer has been still for a moment, when the
@@ -1204,9 +1232,9 @@ impl App {
                 return;
             }
 
+            // A banner is asking a question or reporting a failure.  Do not
+            // poll forever behind it: the next edit schedules a fresh timer.
             if app.banner.visible() {
-                app.schedule_auto_apply();
-
                 return;
             }
 
@@ -1242,15 +1270,120 @@ impl App {
     /// run grim; switching off drops the images at once.
     fn set_preview(self: &Rc<Self>, wanted: bool) {
         self.preview.set(wanted);
+        self.preview_generation
+            .set(self.preview_generation.get().wrapping_add(1));
         self.ui.borrow_mut().preview = Some(wanted);
         self.persist();
+        self.stop_preview_poll();
+        self.preview_busy.set(false);
 
         if wanted {
+            self.set_preview_controls(true, preview::available());
             self.refresh_preview();
             self.arm_preview_timer();
         } else {
             self.stop_preview_timer();
             self.canvas.clear_preview();
+            self.set_preview_controls(false, preview::available());
+        }
+    }
+
+    /// Keep the switch and Refresh button in step with the controller, even
+    /// when a capture fails after the Options page was already built.
+    fn set_preview_controls(&self, active: bool, sensitive: bool) {
+        let switch = self.preview_switch.borrow().clone();
+        let refresh = self.preview_refresh.borrow().clone();
+
+        if let Some(switch) = switch {
+            if switch.is_active() != active {
+                switch.set_active(active);
+            }
+            switch.set_sensitive(sensitive);
+        }
+
+        if let Some(refresh) = refresh {
+            refresh.set_sensitive(active && sensitive);
+        }
+    }
+
+    fn stop_preview_poll(&self) {
+        if let Some(source) = self.preview_poll.borrow_mut().take() {
+            source.remove();
+        }
+
+        *self.preview_channel.borrow_mut() = None;
+    }
+
+    fn preview_failed(self: &Rc<Self>, error: &str) {
+        self.preview.set(false);
+        self.preview_generation
+            .set(self.preview_generation.get().wrapping_add(1));
+        self.preview_busy.set(false);
+        self.stop_preview_timer();
+        self.stop_preview_poll();
+        self.canvas.clear_preview();
+        self.ui.borrow_mut().preview = Some(false);
+        self.persist();
+        self.set_preview_controls(false, preview::available());
+        self.set_banner(
+            BannerKind::Error,
+            &format!(
+                "The screens could not be captured: {error}.  Install grim for \
+                 screen contents, or leave the canvas's wallpaper in place."
+            ),
+            false,
+            false,
+        );
+    }
+
+    fn finish_preview(
+        self: &Rc<Self>,
+        generation: u64,
+        result: Result<preview::CaptureBytes, String>,
+    ) {
+        self.preview_busy.set(false);
+        self.window.set_cursor_from_name(None);
+
+        if generation != self.preview_generation.get() || !self.preview.get() {
+            return;
+        }
+
+        match result {
+            Ok(bytes) => {
+                let mut captures = preview::Captures::default();
+
+                for (connector, png) in bytes.images {
+                    match preview::decode(&png) {
+                        Ok(surface) => {
+                            captures.surfaces.insert(connector, surface);
+                        }
+                        Err(error) => captures.failures.push(format!("{connector}: {error}")),
+                    }
+                }
+
+                captures.failures.extend(bytes.failures);
+
+                if captures.surfaces.is_empty() && !captures.failures.is_empty() {
+                    self.preview_failed(&captures.failures.join("; "));
+
+                    return;
+                }
+
+                self.canvas.set_preview(captures.surfaces);
+
+                if !captures.failures.is_empty() {
+                    self.set_banner(
+                        BannerKind::Info,
+                        &format!(
+                            "Some displays could not be captured: {}.",
+                            captures.failures.join("; ")
+                        ),
+                        false,
+                        false,
+                    );
+                }
+            }
+            Err(error) => self.preview_failed(&error),
         }
     }
 
@@ -1291,8 +1424,12 @@ impl App {
         }
     }
 
+    /// Ask a worker for stills.  grim is a separate process and a 4K capture is
+    /// not instant, so the wait belongs off the GTK thread: the window, the
+    /// Keep/Revert countdown and the rest of the interface stay responsive even
+    /// when a compositor never answers.
     fn refresh_preview(self: &Rc<Self>) {
-        if !self.preview.get() {
+        if !self.preview.get() || self.preview_busy.get() {
             return;
         }
 
@@ -1311,45 +1448,50 @@ impl App {
             return;
         }
 
+        let generation = self.preview_generation.get().wrapping_add(1);
+        let (sender, receiver) = mpsc::channel();
+
+        self.preview_generation.set(generation);
+        self.preview_busy.set(true);
+        *self.preview_channel.borrow_mut() = Some(receiver);
         self.window.set_cursor_from_name(Some("progress"));
 
-        let result = preview::capture(&connectors);
+        std::thread::spawn(move || {
+            let _ = sender.send((generation, preview::capture(&connectors)));
+        });
 
-        self.window.set_cursor_from_name(None);
+        let weak = Rc::downgrade(self);
+        let source = glib::timeout_add_local(Duration::from_millis(50), move || {
+            let Some(app) = weak.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            let received = {
+                let channel = app.preview_channel.borrow();
 
-        match result {
-            Ok(captures) => {
-                self.canvas.set_preview(captures.surfaces);
+                channel.as_ref().map(|receiver| receiver.try_recv())
+            };
 
-                if !captures.failures.is_empty() {
-                    self.set_banner(
-                        BannerKind::Info,
-                        &format!(
-                            "Some displays could not be captured: {}.",
-                            captures.failures.join("; ")
-                        ),
-                        false,
-                        false,
-                    );
+            match received {
+                Some(Ok((generation, result))) => {
+                    *app.preview_channel.borrow_mut() = None;
+                    *app.preview_poll.borrow_mut() = None;
+                    app.finish_preview(generation, result);
+
+                    glib::ControlFlow::Break
+                }
+                Some(Err(TryRecvError::Empty)) => glib::ControlFlow::Continue,
+                Some(Err(TryRecvError::Disconnected)) | None => {
+                    *app.preview_channel.borrow_mut() = None;
+                    *app.preview_poll.borrow_mut() = None;
+                    app.preview_busy.set(false);
+                    app.window.set_cursor_from_name(None);
+
+                    glib::ControlFlow::Break
                 }
             }
-            Err(error) => {
-                self.canvas.clear_preview();
-                self.preview.set(false);
-                self.stop_preview_timer();
-                self.ui.borrow_mut().preview = Some(false);
-                self.persist();
-                self.set_banner(
-                    BannerKind::Error,
-                    &format!(
-                        "The screens could not be captured: {error}.  Install grim for \
-                         screen contents, or leave the canvas's wallpaper in place."
-                    ),
-                    false,
-                    false,
-                );
-            }
-        }
+        });
+
+        *self.preview_poll.borrow_mut() = Some(source);
     }
 
     /// Make the accepted layout what the window shows.  It is not written to
@@ -1461,7 +1603,9 @@ impl App {
         self.banner.revert.set_visible(true);
 
         let weak = Rc::downgrade(self);
-        let remaining = Cell::new(seconds);
+        // The banner has already shown the first whole second; the first tick
+        // is one second from now, so fifteen seconds must not become sixteen.
+        let remaining = Cell::new(seconds.saturating_sub(1));
 
         let source = glib::timeout_add_seconds_local(1, move || {
             let Some(app) = weak.upgrade() else {
@@ -2854,6 +2998,8 @@ impl App {
 
         refresh.add_css_class("pill");
         refresh.set_sensitive(grim && self.preview.get());
+        *self.preview_switch.borrow_mut() = Some(preview_switch.clone());
+        *self.preview_refresh.borrow_mut() = Some(refresh.clone());
 
         let weak = Rc::downgrade(self);
         let refresh_for_switch = refresh.clone();

@@ -21,7 +21,9 @@ families that ask for them.
   =grim= and draws the still inside its bezel, refreshing every five seconds
   while the window is active; *Refresh preview* takes a new one immediately.  It
   is off by default, refuses politely when =grim= is missing, and a failed
-  capture becomes a banner instead of a broken canvas.
+  capture becomes a banner instead of a broken canvas.  Captures run off the GTK
+  thread, so a slow compositor cannot delay the Keep/Revert countdown, and their
+  temporary files live in a private directory.
 
 ** Automatic apply
 - *Apply changes automatically* applies 0.9 seconds after the last edit.  The
