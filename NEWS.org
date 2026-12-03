@@ -1,0 +1,60 @@
+#+title: vindauga NEWS
+#+author: Josep Bigorra
+#+language: en
+
+* 0.1.0 — 2026-12-03
+
+The first release.
+
+** The window
+- A GTK4 studio with a Displays page, a Profiles page and an Options page.
+- A Cairo arrangement canvas: drag displays at their true relative sizes, with
+  edge, origin and grid snapping, overlap settling, row/column layouts and an
+  origin display at (0, 0).
+- A display sheet with every resolution and refresh rate, the preferred mode
+  marked, fractional scaling, rotation, horizontal flip, variable refresh rate,
+  enable/disable and exact coordinates.
+- A dark and a light palette, a configurable accent, and an Identify overlay
+  that numbers every screen.
+- Apply is the only operation that changes a compositor; every Apply offers
+  Keep/Revert with a countdown and restores the previous arrangement if nobody
+  keeps it.
+- The arrangement on screen can be captured as a Scheme profile from the
+  Profiles page, and a declared profile can be copied back as Scheme.
+
+** Backends
+- niri, through =niri msg --json outputs= and =niri msg output=, with a 25.05
+  version gate for runtime output changes.
+- =wlr-output-management-unstable-v1=, with one atomic configuration for every
+  head, for LabWC, Sway, River, Wayfire and the wlroots family.
+- Automatic detection, =--backend= to choose, and an unavailable-session window
+  that names what was looked for.
+
+** Configuration
+- =(vindauga config)=, a GNU Guile 3.0 module with =vindauga!=, =profile=,
+  =output=, checked names, defaults, colour and mode parsing, and helpers.
+- Named profiles that touch only the displays they name, or own the whole desk
+  with =#:disable-others? #t=.
+- Settings read in-process with libguile; a missing file means the defaults, an
+  unknown key is ignored, and a wrong name is a reported error.
+- Window choices and the last applied layout are remembered under
+  =$XDG_STATE_HOME/vindauga=.
+
+** Command line
+- =list=, =dump=, =apply=, =save=, =restore=, =identify=, =profiles= and
+  =config=.
+- =--json=, =--dry-run=, =--config PATH=, =--backend NAME=, =--name= and
+  =--profile=.
+- =vindauga restore= restores the default profile or the last saved layout at
+  login, without opening a window.
+
+** Packaging
+- Guix, Nix, an installer that stages a prefix or a package root, a desktop
+  entry, an icon, and a release script that keeps =Cargo.toml=, =default.nix=
+  and =guix.scm= in agreement.
+
+** Testing
+- Unit tests for the model, the editor, layout snapping and the stylesheet.
+- =tests/layout.rs= for the arrangement arithmetic.
+- =tests/config.rs=, which evaluates a real Scheme file with libguile and checks
+  the profile round trip.

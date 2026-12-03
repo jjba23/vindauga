@@ -1,0 +1,522 @@
+#+title: vindauga
+#+subtitle: a display configuration studio for Wayland desktops
+#+author: Josep Bigorra
+#+email: jjbigorra@gmail.com
+#+language: en
+#+options: toc:nil num:nil
+
+[[./badges/version-0.1.0.svg]] [[./badges/license-mit.svg]] [[./badges/rust-1.92+.svg]] [[./badges/gtk-4.18+.svg]] [[./badges/guile-3.0.svg]] [[./badges/guix-guix-scm.svg]] [[./badges/nix-default-nix.svg]] [[./badges/cargo-test.svg]]
+
+#+attr_html: :width 132
+[[file:assets/vindauga-logo.svg]]
+
+* vindauga is the window onto your displays
+
+**vindauga** (Old Norse, "window") arranges, scales, rotates and mode-sets the
+monitors of a Wayland desktop from one window, and writes the result back through
+the compositor's own protocol. Drag a screen where it belongs, pick the mode it
+should run, and press *Apply*. It works on [[https://github.com/YaLTeR/niri][niri]] and on every compositor that speaks
+=wlr-output-management= — LabWC, Sway, River and Wayfire among them — and it is
+configured by its own Scheme file, which it evaluates in-process with libguile.
+
+#+begin_quote
+A display program should not need a shell to evaluate its configuration, and a
+layout change should not be able to leave you looking at a black screen. vindauga
+does its own reading and writing, and every Apply can be taken back.
+#+end_quote
+
+** The five-second version
+
+|                       |                                                         |
+|-----------------------+---------------------------------------------------------|
+| *What it is*          | a display configuration studio for Wayland              |
+| *Who it is for*       | niri, LabWC, Sway, River and Wayfire users               |
+| *Why you want it*     | drag-and-drop arrangement, every mode and rate, Scheme profiles, and a Keep/Revert guard on every change |
+| *How to start it*     | =vindauga= — the window, with no arguments              |
+| *How to change it*    | write =~/.config/vindauga/settings.scm=, or use the window |
+
+MIT licensed · Rust 1.92+ · GTK 4.18+ · GNU Guile 3.0 · packaged for Guix and Nix.
+
+#+toc: headlines 2
+
+* Why vindauga?
+
+Most display settings live inside one desktop shell, speak only to that shell,
+and disappear when you log into another session. vindauga is a program:
+
+- **It talks to the compositor, not to a shell.** niri's IPC, or the
+  =wlr-output-management-unstable-v1= protocol that the wlroots family shares.
+  No shell plugin, no D-Bus service to own, no configuration format belonging to
+  someone else.
+- **The arrangement is the interface.** Displays are rectangles on a canvas at
+  their real relative sizes. Dragging one snaps its edges to its neighbours and
+  to the origin, keeps it off the grid you choose, and refuses to leave two
+  screens on top of each other.
+- **It is configured in a real language.** Your settings file is Scheme, not
+  JSON with comments. Profiles are named arrangements; a profile can turn a
+  laptop panel off and put a dock's two screens back without touching anything
+  else. The window can copy a profile back out as Scheme.
+- **A bad layout is reversible.** Apply remembers the arrangement that was
+  there, asks you to keep the new one, and puts the old one back if you do not.
+  Turning every display off is refused before it reaches the compositor.
+- **It degrades politely.** A missing settings file is not an error. A key from
+  a newer vindauga is ignored. A file that raises is reported once and the
+  defaults are used.
+- **It looks like one program.** A dark and a light palette, an accent you
+  choose, display cards, a Cairo arrangement canvas that draws the same layout
+  the compositor will receive, and an Identify overlay that numbers the screens
+  in front of you.
+
+* Feature parity with macOS Displays
+
+The comparison that matters is not a checklist of words but what a person can
+actually do. This is where vindauga stands today:
+
+| Feature                         | vindauga                                                        |
+|---------------------------------+-----------------------------------------------------------------|
+| Arrange displays by dragging    | Yes — snap to edges, origin and grid; row/column arrangements    |
+| Resolution                      | Every mode the panel reports, with the preferred one marked      |
+| “Show all resolutions”          | Yes — low modes are hidden until asked for, as on macOS          |
+| Refresh rate                    | Every rate at the chosen resolution, fastest first               |
+| Scaling                         | 100/125/150/175/200 % buttons and a custom 0.5–4× slider         |
+| Rotation                        | 0°, 90°, 180°, 270°                                              |
+| Flip / mirror the picture       | Yes — reflects horizontally, keeping the rotation                |
+| Main display                    | Modeled as the *origin* at logical (0, 0); neither backend has a primary concept, so vindauga makes the position explicit |
+| Turn a display off              | Yes — its settings are kept                                     |
+| Identify displays               | Yes — a large number and connector on every screen               |
+| Profiles                        | Named arrangements in Scheme, plus the last applied layout       |
+| Revert an unsafe change         | Yes — Keep/Revert countdown, 15 seconds by default               |
+| Variable refresh rate           | Yes on niri and on wlr-output-management v4                      |
+| Mirroring                       | *No* — neither protocol has it; see [[*What the backends cannot do][the limitation below]] |
+| Colour profile, HDR, brightness | *No* — these are display or compositor features outside the two protocols; use the compositor's own tool |
+| Night Shift / True Tone         | *No* — same reason                                               |
+
+The honest gaps are listed as gaps. Mirroring is not hidden behind a switch that
+does nothing, because a settings window that lies is worse than one that explains.
+
+* Features
+
+** Arrangement
+- A canvas that draws every enabled display at its true relative size and
+  position, with its number, connector and current mode.
+- Drag with the left button. Edges latch onto other displays, the origin and the
+  grid; the lines a snap catches are drawn while the drag is in progress.
+- A display dropped on another is pushed clear by the shortest move, so the
+  layout handed to the compositor never overlaps.
+- *Row* and *Column* arrange everything in one step; *Make origin* moves the
+  chosen display to (0, 0) and carries the rest with it, preserving the shape of
+  the arrangement.
+- Displays can be turned off and on from the list or the sheet. Turning one back
+  on finds a free position rather than dropping it on a neighbour.
+
+** Modes and appearance
+- Every resolution the output reports, grouped and marked with the panel's
+  preferred mode; *Show all resolutions* brings 640 × 480 and its neighbours back.
+- Every refresh rate at the chosen resolution, with the preferred rate marked.
+- Scale presets and a continuous slider, with the resulting logical size shown
+  live (“Looks like 1880 × 1253”).
+- Rotation at quarter turns and a horizontal reflection that keeps the rotation.
+- Variable refresh rate: off, always on, and — on niri — on demand.
+- The mode, scale, transform and VRR controls only appear when the backend and
+  the display report that they exist.
+
+** Profiles
+- Profiles declared in =settings.scm=, applied from the Profiles page, the
+  command line, or a login script.
+- A profile touches only the displays it names. =#:disable-others? #t= makes it
+  own the whole desk, which is what a dock profile wants.
+- Rules for displays that are not connected are reported, not treated as an
+  error: a dock profile is written for a dock that is not plugged in today.
+- *Copy as Scheme* on a declared profile, and *Copy profile* for the arrangement
+  on screen, put a valid form on the clipboard ready to paste into the file.
+- The last applied arrangement is written to
+  =$XDG_STATE_HOME/vindauga/layout.json=, so =vindauga restore= can put it back
+  at login.
+
+** Identify
+- One large number per screen, with the connector and its current mode, on an
+  overlay that takes no keyboard focus and disappears by itself.
+- Uses =wlr-layer-shell= where the compositor has it, and a fullscreen window
+  where it does not.
+
+** Apply, keep, revert
+- Apply is the only button that changes the compositor. It validates the
+  arrangement, applies it, records it, and shows a banner with *Keep* and
+  *Revert*.
+- If nobody presses Keep within the configured countdown (15 seconds by
+  default), the previous arrangement is applied again.
+- =#:confirm-seconds 0= keeps every layout at once; the window's Options page can
+  change the countdown without editing the file.
+
+** Command line
+- =list=, =dump=, =apply=, =save=, =restore=, =identify=, =profiles= and
+  =config=, with =--json= where a machine wants to read the answer.
+- =--dry-run= prints what would be applied and changes nothing, which is what a
+  login script should use while it is being written.
+- =--backend niri= or =--backend wlr= overrides detection.
+- =--config PATH= reads another settings file, and =--print-config= prints the
+  effective values without opening a window or touching a display.
+
+* Requirements
+
+| Requirement                 | Why                                                            |
+|-----------------------------+----------------------------------------------------------------|
+| Linux + Wayland             | a display program has nothing to configure on X11               |
+| niri 25.05+ *or* a compositor with =wlr-output-management= | the runtime output control |
+| GTK 4.18 or newer           | the window and the identify overlays                            |
+| =gtk4-layer-shell=          | overlay surfaces for Identify (the main window is ordinary GTK) |
+| GNU Guile 3.0               | /build/ dependency: =guile-3.0.pc=, because vindauga evaluates its own settings |
+| Rust 1.92+                  | to build from source (edition 2024)                             |
+
+niri gained =niri msg output= in 25.05. On an older niri the window can still
+read the outputs, but Apply is refused with the version that would have worked,
+rather than failing halfway through a layout. LabWC, Sway, River and Wayfire expose
+=wlr-output-management-unstable-v1=; the protocol requires a client to configure
+every head in one commit, which is what makes a layout change atomic there.
+
+* Installation
+
+** From source
+
+#+begin_src sh
+git clone https://github.com/jjba23/vindauga.git
+cd vindauga
+cargo build --release
+./target/release/vindauga
+#+end_src
+
+The build needs Guile's development files. On a distribution:
+
+#+begin_src sh
+# Debian / Ubuntu
+sudo apt install build-essential cargo pkg-config libgtk-4-dev \
+                 libgtk4-layer-shell-dev libguile-3.0-dev libwayland-dev
+
+# Fedora
+sudo dnf install cargo rust pkgconf gtk4-devel gtk4-layer-shell-devel \
+                 guile30-devel wayland-devel
+
+# Arch
+sudo pacman -S rust pkgconf gtk4 gtk4-layer-shell guile wayland
+#+end_src
+
+If =cargo= stops with
+
+#+begin_src text
+vindauga needs GNU Guile 3.0 development files (guile-3.0.pc)
+#+end_src
+
+then =pkg-config= cannot see Guile. Install the =-dev= package above, or point
+=PKG_CONFIG_PATH= at the directory that holds =guile-3.0.pc=.
+
+The checkout finds its own =scheme/= directory in a development build, so trying
+it needs no installation. To install it:
+
+#+begin_src sh
+scripts/install.sh --prefix ~/.local
+#+end_src
+
+That installs the binary, the =(vindauga config)= module, the desktop entry, the
+icon, the documents and the licence. The installed program looks for Scheme
+beside its own prefix, so a home-directory installation is found without
+touching =%load-path=. =VINDAUGA_SCHEME_DIR= overrides the search when needed.
+
+** Guix
+
+#+begin_src sh
+guix time-machine --channels=channels.scm -- build -f guix.scm
+guix time-machine --channels=channels.scm -- package -f guix.scm
+#+end_src
+
+=manifest.scm= is the development environment — Rust, Guile, GTK and friends —
+not the program:
+
+#+begin_src sh
+guix shell -m manifest.scm
+#+end_src
+
+** Nix
+
+#+begin_src sh
+nix-build -E 'with import <nixpkgs> {}; callPackage ./default.nix {}'
+./result/bin/vindauga
+#+end_src
+
+* Quick start
+
+#+begin_src sh
+vindauga                 # open the studio
+vindauga list            # what the compositor reports
+vindauga identify        # which screen is which
+vindauga dump            # the current arrangement as a Scheme profile
+vindauga apply desk      # apply the profile called desk
+vindauga restore         # what the last Apply saved, at login
+#+end_src
+
+In the window: pick a display from the list or the canvas, change its mode,
+scale, rotation or position on the right, and press *Apply*. The header's
+Identify button numbers the screens; the menu has row and column arrangements,
+Refresh, the settings file and About. *Ctrl+R* refreshes, *Ctrl+Q* quits.
+
+* Command line
+
+#+begin_src text
+vindauga [options] [command]
+#+end_src
+
+| Command                | What it does                                                   |
+|------------------------+----------------------------------------------------------------|
+| =vindauga=             | open the window                                                 |
+| =vindauga list=        | print the outputs, their mode, scale, position and state        |
+| =vindauga dump=        | print the current arrangement as a =(profile …)= form           |
+| =vindauga apply NAME=  | apply a profile from settings; without a name, the default or the first declared |
+| =vindauga save=        | save the arrangement on screen to =layout.json=                  |
+| =vindauga restore=     | apply a named profile, the default profile, or the saved layout |
+| =vindauga identify=    | number every enabled display                                    |
+| =vindauga profiles=    | list the declared profiles                                      |
+| =vindauga config=      | print the effective settings                                    |
+
+| Option              | Meaning                                                          |
+|---------------------+------------------------------------------------------------------|
+| =--config PATH=     | read another settings file                                       |
+| =--backend NAME=    | =niri= or =wlr=; detected by default                              |
+| =--json=            | machine-readable output for =list=, =dump=, =save=, =profiles=, =config= |
+| =--dry-run=, =-n=   | print what would be applied, without applying it                  |
+| =--name NAME=       | the name =dump= or =save= gives the layout (default =captured=)   |
+| =--profile NAME=    | the profile for =apply= or =restore=                              |
+| =--print-config=    | the same as =vindauga config=                                     |
+| =-h=, =--help=      | the help page                                                     |
+| =-V=, =--version=   | the version                                                       |
+
+Exit status is 0 on success and 1 on a failure that has a message on stderr.
+
+* Configuration
+
+The settings file is
+=$XDG_CONFIG_HOME/vindauga/settings.scm= (=~/.config/vindauga/settings.scm=
+when =XDG_CONFIG_HOME= is unset). A missing file means the defaults; the Options
+page can create the starter file.
+
+#+begin_src scheme
+(use-modules (vindauga config))
+
+(vindauga!
+ #:theme 'auto                  ; auto, dark or light
+ #:accent "#7aa2f7"             ; any #hex colour, or a name such as gold
+ #:snap? #t                     ; dragged edges latch onto one another
+ #:grid 8                       ; logical pixels, or 0 to turn the grid off
+ #:confirm-seconds 15           ; revert an applied layout unless it is kept
+ #:show-all-modes? #f           ; start with every mode visible
+ #:identify-seconds 3
+ #:default-profile "desk"
+ #:profiles
+ (list
+  (profile "desk"
+   ;; A dock profile owns the whole desk: a display it does not name is off.
+   #:disable-others? #t
+   (output "DP-1"
+    #:enabled? #t
+    #:mode "2560x1440@165"      ; or 'auto for the preferred mode
+    #:scale 1
+    #:transform 'normal         ; 90, 180, 270, flipped, flipped-90, ...
+    #:position '(0 . 0)         ; the origin display
+    #:vrr 'off)                 ; off, on or on-demand
+   (output "eDP-1"
+    #:enabled? #f))
+
+  (profile "travel"
+   (output "eDP-1"
+    #:enabled? #t
+    #:mode 'auto
+    #:scale 1.2
+    #:position '(0 . 0)))))
+#+end_src
+
+** Settings keys
+
+| Key                 | Values                                  | Default     |
+|---------------------+-----------------------------------------+-------------|
+| =#:theme=           | =auto=, =dark=, =light=                  | =auto=      |
+| =#:accent=          | a =#hex= colour or a colour name         | ="#7aa2f7"= |
+| =#:snap?=           | =#t= or =#f=                             | =#t=        |
+| =#:grid=            | 0–64 logical pixels                      | =8=         |
+| =#:confirm-seconds= | 0–120; 0 keeps a layout at once          | =15=        |
+| =#:show-all-modes?= | =#t= or =#f=                             | =#f=        |
+| =#:identify-seconds=| 1–30                                     | =3=         |
+| =#:default-profile= | a profile name, or =#f=                  | =#f=        |
+| =#:profiles=        | =(list (profile …) …)=                   | =()=        |
+
+A key the installed language does not know is ignored, so a file written for a
+newer vindauga still loads. A *name* that is wrong — =#:theme 'darkk= — is an
+error with the names that would have worked, because silently using the light
+palette would hide the typo.
+
+** Outputs and profiles
+
+=(output "CONNECTOR" …)= describes one display's rule. Every key is optional; an
+absent key leaves that part of the display alone. A profile applies its rules
+over the current arrangement, so:
+
+#+begin_src scheme
+(profile "laptop"
+ #:disable-others? #t
+ (output "eDP-1" #:enabled? #t))
+#+end_src
+
+turns the laptop panel on and every other display off, without changing the
+panel's mode, scale or position. =#:mode 'auto= asks for the panel's preferred
+mode. A written refresh rate is matched within 1.5 Hz, so =@60= finds a panel
+that reports 59.999 Hz.
+
+A display rule can also be written as an alist with =#:displays (list …)=, but
+the positional =(output …)= forms above are the readable way and the one the
+window copies.
+
+The *Profiles* page applies a profile, copies a declared profile back as Scheme,
+or captures the arrangement on screen under a new name. The arrangement is made
+of logical positions: the display at (0, 0) is what the interface calls the
+origin, because neither backend has a "primary" concept to set.
+
+** What the window remembers
+
+The settings file supplies the starting values. Choices made *in the window* —
+theme, accent, snapping, grid, countdown, identify duration, show-all, the
+selected display and the window size — are written to
+=$XDG_STATE_HOME/vindauga/ui.json= (=~/.local/state/vindauga/ui.json=) and win
+over the file afterwards, because they are the more recent instruction. The last
+applied arrangement is written to =layout.json= beside it. Neither file is
+configuration: deleting either returns the studio to its settings file and its
+defaults.
+
+* Backends
+
+** niri
+
+vindauga finds the session through =NIRI_SOCKET=, reads =niri msg --json
+outputs= and changes one output at a time with =niri msg output=. The runtime
+commands exist since niri 25.05; an older niri may still be read, but Apply is
+refused with the version that would have worked. niri's JSON is a documented
+interface, and its per-output commands name the output and setting that failed;
+because those commands are not one atomic request, a failure partway through is
+reported and the Revert offered with it puts the previous arrangement back.
+
+** LabWC, Sway, River, Wayfire and the wlroots family
+
+The =wlr-output-management-unstable-v1= client reads every head and mode from
+the compositor, then builds one configuration: every head must be configured in
+the same commit, including the ones that did not change. vindauga does that, and
+waits for the compositor's =succeeded=, =failed= or =cancelled= answer before
+telling you the layout is in place. Adaptive sync is offered only when the
+compositor advertises protocol version 4.
+
+Detection tries niri first, then the shared protocol. =--backend= chooses one
+explicitly; =vindauga list= prints which backend answered.
+
+** What the backends cannot do
+
+Mirroring is not in either protocol. niri's documentation says mirroring is not
+yet supported, and =wlr-output-management= has no mirror request; a compositor
+that mirrors does it through its own configuration. vindauga shows the limitation
+rather than a disabled switch that pretends otherwise. Primary displays are a
+related gap: neither protocol has one, so the origin display at (0, 0) is the
+thing the interface can actually promise.
+
+Colour profiles, HDR, brightness and night-light are not part of the two
+protocols either; those belong to the compositor or to the display itself.
+
+* Applying a layout without losing the desk
+
+1. The editor validates the layout: at least one display stays on and no two
+   enabled displays overlap. A layout that fails is refused before anything is
+   sent.
+2. Apply sends the whole layout. The arrangement that was there is kept in
+   memory.
+3. The new arrangement is written to =layout.json=, and the banner offers *Keep*
+   and *Revert* with a countdown.
+4. Revert re-applies the previous arrangement. Keeping, or letting the countdown
+   finish without a revert, leaves the new one in place.
+
+Open the Options page to change the countdown; =#:confirm-seconds 0= skips the
+countdown and keeps a layout immediately.
+
+To put the last saved arrangement back at login, add a line to the session's
+autostart:
+
+#+begin_src sh
+# niri: ~/.config/niri/config.kdl
+spawn-at-startup "vindauga" "restore"
+
+# LabWC: ~/.config/labwc/autostart
+vindauga restore &
+#+end_src
+
+=vindauga restore= with no name prefers =#:default-profile= when the file sets
+one, and otherwise applies the arrangement in =layout.json=. Use
+=vindauga restore --dry-run= first; it prints the layout and changes nothing.
+
+* Troubleshooting
+
+** “no display backend found”
+
+The session is not niri and does not expose =wlr-output-management=. Check the
+reported environment with =vindauga list=; =--backend niri= or =--backend wlr=
+will name the failure of one specifically. =NIRI_SOCKET= being set is not enough
+if the socket does not exist.
+
+** niri says the output command is unknown
+
+niri older than 25.05 has no runtime output control. Upgrade niri; reading the
+outputs still works, but applying a layout cannot.
+
+** The window opens but Apply does nothing
+
+Read the banner: the backend names the output and the setting that failed. If the
+session is LabWC or Sway, check that the compositor advertises
+=zwlr_output_manager_v1= (some minimal configurations do not). A layout with two
+screens at the same coordinates is refused on purpose.
+
+** A settings file is not being read
+
+=vindauga --print-config= prints the file it uses and where it came from, and
+reports a Scheme error with the form that raised. A missing file is not an
+error: the built-in defaults are used. An installed build needs the
+=(vindauga config)= module under =$prefix/share/guile/site/3.0=;
+=scripts/install.sh= puts it there.
+
+** The window does not match the desktop's theme
+
+The default theme is =auto=, which follows GTK's dark preference, then
+=GTK_THEME=. Set =#:theme 'dark= or ='light= in the settings file, or use the
+Options page, if the session does not report a preference.
+
+* Development
+
+#+begin_src sh
+cargo fmt --all -- --check
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked
+#+end_src
+
+The test suite has three parts: the Rust unit tests, =tests/layout.rs= for the
+arrangement arithmetic (snapping, settling, fitting), and =tests/config.rs=,
+which starts libguile, evaluates a real settings file, and checks the round trip
+from a profile to Scheme and back. The two integration binaries use
+=harness = false= because Guile is global and thread-affine; they run their
+checks on the thread that initialized it.
+
+The source is arranged around the same boundary:
+
+| Path                    | Responsibility                                             |
+|-------------------------+------------------------------------------------------------|
+| =src/model.rs=          | modes, outputs, states, logical sizes                       |
+| =src/layout.rs=         | snapping, settling, arranging, fitting — pure arithmetic    |
+| =src/editor.rs=         | what every display should be, and what Apply would send     |
+| =src/backend/=          | niri IPC and the wlroots protocol client                    |
+| =src/settings.rs=       | the Scheme file, and profiles as Scheme again               |
+| =src/ui/=               | the window, the canvas, the palette and the stylesheet      |
+| =src/identify.rs=       | the number overlays                                         |
+| =scheme/vindauga/=      | the =(vindauga config)= language                           |
+
+* Licence
+
+MIT. See [[file:LICENSE][LICENSE]].

@@ -1,0 +1,8 @@
+/target
+/result
+/result-*
+/dist
+
+# README.org exports to README.html on C-c C-e h h; the org file is the source.
+/README.html
+/NEWS.html

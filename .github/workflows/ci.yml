@@ -1,0 +1,46 @@
+# vindauga
+#
+# SPDX-License-Identifier: MIT
+# Copyright © 2026 Josep Bigorra <jjbigorra@gmail.com>
+
+# The suite needs GTK 4.18 and a Guile 3.0 development package, which the
+# Ubuntu runner does not ship; the rolling Arch image does, so the job runs
+# there.  Nothing here needs a display: the tests link GTK but never open a
+# window.
+
+name: CI
+
+on:
+  push:
+    branches: [trunk, main]
+  pull_request:
+    branches: [trunk, main]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: Build and test
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Install the toolchain
+        run: |
+          pacman -Syu --noconfirm --needed \
+            git rust pkgconf gtk4 gtk4-layer-shell guile wayland
+
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Format
+        run: cargo fmt --all -- --check
+
+      - name: Lint
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Test
+        run: cargo test --locked

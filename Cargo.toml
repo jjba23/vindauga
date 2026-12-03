@@ -1,0 +1,56 @@
+# vindauga -- a display configuration studio for Wayland desktops
+#
+# SPDX-License-Identifier: MIT
+# Copyright © Josep Bigorra <jjbigorra@gmail.com>
+
+[package]
+name = "vindauga"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.92"
+license = "MIT"
+description = "A display configuration studio for Wayland desktops, in Rust and GNU Guile Scheme"
+repository = "https://github.com/jjba23/vindauga"
+homepage = "https://github.com/jjba23/vindauga"
+documentation = "https://github.com/jjba23/vindauga#readme"
+readme = "README.org"
+keywords = ["wayland", "display", "monitor", "gtk4", "guile"]
+categories = ["command-line-utilities", "gui"]
+publish = false
+
+[lib]
+name = "vindauga"
+path = "src/lib.rs"
+
+[[bin]]
+name = "vindauga"
+path = "src/main.rs"
+
+[dependencies]
+gtk = { package = "gtk4", version = "0.11.5", features = ["v4_18"] }
+gtk4-layer-shell = "0.8.1"
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wayland-client = "0.31"
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+
+[build-dependencies]
+pkg-config = "0.3"
+
+[dev-dependencies]
+tempfile = "3"
+
+# Guile is global and thread-affine, so this test binary has its own main
+# instead of libtest's worker threads.
+[[test]]
+name = "config"
+path = "tests/config.rs"
+harness = false
+
+# The arrangement arithmetic is pure, but it is the part a wrong answer breaks
+# a session with, so it has a test binary of its own.
+[[test]]
+name = "layout"
+path = "tests/layout.rs"
+harness = false
