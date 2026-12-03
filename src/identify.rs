@@ -23,6 +23,7 @@ use gtk::{glib, pango};
 use gtk4_layer_shell::LayerShell;
 
 use crate::Output;
+use crate::Theme;
 use crate::ui::style::Palette;
 
 /// Show the number of every enabled output for `seconds`.
@@ -33,6 +34,13 @@ pub fn show(application: &gtk::Application, outputs: &[Output], seconds: u32, _p
     let monitors = display.monitors();
     let mut windows: Vec<gtk::Window> = Vec::new();
     let mut number = 0;
+    // `gtk4_layer_shell::is_supported()` is true on an X11 GDK display too;
+    // initializing layer-shell there logs an assertion and skips the fallback.
+    // Only a Wayland display can actually host these surfaces.
+    let layer_shell = gtk::gdk::Display::default()
+        .map(|display| display.type_().name() == "GdkWaylandDisplay")
+        .unwrap_or(false)
+        && gtk4_layer_shell::is_supported();
 
     for (index, output) in outputs.iter().enumerate() {
         if !output.enabled {
@@ -54,7 +62,7 @@ pub fn show(application: &gtk::Application, outputs: &[Output], seconds: u32, _p
         window.add_css_class("identify");
         window.set_child(Some(&content));
 
-        if gtk4_layer_shell::is_supported() {
+        if layer_shell {
             window.init_layer_shell();
             window.set_layer(gtk4_layer_shell::Layer::Overlay);
             window.set_anchor(gtk4_layer_shell::Edge::Top, true);
@@ -190,17 +198,18 @@ fn content(number: usize, output: &Output) -> gtk::Box {
 
 /// A small GTK application that only shows the overlays, for `vindauga
 /// identify` run from a keybinding.
-pub fn run(outputs: Vec<Output>, seconds: u32, palette: Palette) -> glib::ExitCode {
+pub fn run(outputs: Vec<Output>, seconds: u32, theme: Theme, accent: String) -> glib::ExitCode {
     let application = gtk::Application::builder()
         .application_id("org.jointhefreeworld.vindauga.identify")
         .build();
-    let state = Rc::new(RefCell::new(Some((outputs, seconds, palette))));
+    let state = Rc::new(RefCell::new(Some((outputs, seconds, theme, accent))));
 
     application.connect_activate(move |application| {
-        let Some((outputs, seconds, palette)) = state.borrow_mut().take() else {
+        let Some((outputs, seconds, theme, accent)) = state.borrow_mut().take() else {
             return;
         };
-
+        // GTK is awake by now, so an Auto theme can ask it about the desktop.
+        let palette = crate::ui::style::palette(theme, &accent);
         // The window's stylesheet is installed when the studio starts; a
         // standalone `vindauga identify` needs its own copy before the
         // overlays are built, or the number would be plain GTK text.

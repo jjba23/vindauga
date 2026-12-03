@@ -104,6 +104,9 @@ install -Dm755 "$binary" "$root/bin/vindauga"
 # /usr/share, so an installation in a home directory is found without touching
 # %load-path.
 install -d "$root/share/guile/site/3.0"
+# Replace the module tree rather than copying into an existing one: running
+# the installer twice must not produce .../vindauga/vindauga/config.scm.
+rm -rf "$root/share/guile/site/3.0/vindauga"
 cp -R "$source_root/scheme/vindauga" "$root/share/guile/site/3.0/vindauga"
 install -Dm644 "$source_root/README.org" "$root/share/doc/vindauga/README.org"
 install -Dm644 "$source_root/NEWS.org" "$root/share/doc/vindauga/NEWS.org"

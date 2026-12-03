@@ -233,12 +233,11 @@ fn run() -> Result<glib::ExitCode, String> {
                 return Err("there is no enabled display to identify".to_owned());
             }
 
-            let palette = ui::style::palette(settings.theme, &settings.accent);
-
             Ok(vindauga::identify::run(
                 enabled,
                 settings.identify_seconds,
-                palette,
+                settings.theme,
+                settings.accent,
             ))
         }
     }
@@ -541,6 +540,7 @@ fn apply_profile(
     backend
         .apply(&layout)
         .map_err(|error| format!("could not apply “{name}”: {error}"))?;
+    remember_layout(backend, &layout);
     println!("Applied profile “{name}”.");
 
     Ok(())
@@ -606,12 +606,23 @@ fn restore(
     backend
         .apply(&layout)
         .map_err(|error| format!("could not restore the arrangement: {error}"))?;
+    remember_layout(backend, &layout);
     println!(
         "Restored the arrangement saved at {}.",
         layout_path().display()
     );
 
     Ok(())
+}
+
+/// An Apply from the command line is the same kind of Apply as one from the
+/// window: it becomes the arrangement `restore` puts back at login.
+fn remember_layout(backend: &dyn Backend, layout: &Layout) {
+    let saved = SavedLayout::new(backend.kind().name(), layout.clone());
+
+    if let Err(error) = saved.save() {
+        eprintln!("vindauga: {error}");
+    }
 }
 
 fn print_layout(layout: &Layout) {

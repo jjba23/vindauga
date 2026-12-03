@@ -455,6 +455,12 @@ impl App {
             if let Some(app) = weak.upgrade() {
                 app.editor.borrow_mut().auto_arrange();
                 app.touched();
+                app.set_banner(
+                    BannerKind::Info,
+                    "Displays arranged in a row.",
+                    false,
+                    false,
+                );
             }
         });
 
@@ -464,6 +470,12 @@ impl App {
             if let Some(app) = weak.upgrade() {
                 app.editor.borrow_mut().auto_stack();
                 app.touched();
+                app.set_banner(
+                    BannerKind::Info,
+                    "Displays stacked in a column.",
+                    false,
+                    false,
+                );
             }
         });
 
@@ -710,6 +722,12 @@ impl App {
             if let Some(app) = weak.upgrade() {
                 app.editor.borrow_mut().auto_arrange();
                 app.touched();
+                app.set_banner(
+                    BannerKind::Info,
+                    "Displays arranged in a row.",
+                    false,
+                    false,
+                );
             }
         });
         content.append(&item);
@@ -726,6 +744,12 @@ impl App {
             if let Some(app) = weak.upgrade() {
                 app.editor.borrow_mut().auto_stack();
                 app.touched();
+                app.set_banner(
+                    BannerKind::Info,
+                    "Displays stacked in a column.",
+                    false,
+                    false,
+                );
             }
         });
         content.append(&item);
@@ -1927,9 +1951,16 @@ impl App {
         make_origin.add_css_class("pill");
         make_origin.set_sensitive(!origin);
         make_origin.connect_clicked(move |_| {
-            if let Some(app) = weak.upgrade() {
-                app.editor.borrow_mut().set_origin(&connector);
+            if let Some(app) = weak.upgrade()
+                && app.editor.borrow_mut().set_origin(&connector)
+            {
                 app.touched();
+                app.set_banner(
+                    BannerKind::Info,
+                    &format!("{connector} is now the origin display."),
+                    false,
+                    false,
+                );
             }
         });
         body.append(&row(

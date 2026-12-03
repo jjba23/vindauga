@@ -76,7 +76,11 @@ pub fn palette(theme: Theme, accent: &str) -> Palette {
 }
 
 fn desktop_is_dark() -> bool {
-    if let Some(settings) = gtk::Settings::default()
+    // `vindauga identify` resolves its palette before GTK has been started, and
+    // asking for GTK's settings there is a hard failure.  The environment still
+    // answers, and the dark palette is the considered fallback.
+    if gtk::is_initialized()
+        && let Some(settings) = gtk::Settings::default()
         && settings.is_gtk_application_prefer_dark_theme()
     {
         return true;
@@ -584,5 +588,14 @@ mod tests {
 
         assert_eq!(palette.accent, crate::DEFAULT_ACCENT);
         assert!(!palette.dark);
+    }
+
+    #[test]
+    fn an_auto_palette_can_be_resolved_before_gtk_starts() {
+        // `vindauga identify` used to panic here before the GTK application
+        // existed; resolving the palette must not depend on GTK's settings.
+        let palette = palette(Theme::Auto, "#30d158");
+
+        assert_eq!(palette.accent, "#30d158");
     }
 }

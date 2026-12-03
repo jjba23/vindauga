@@ -32,8 +32,6 @@ pub struct Editor {
     pub features: Features,
     pub backend: String,
     pub show_all_modes: bool,
-    /// A short line under the arrangement, e.g. the last action.
-    pub notice: Option<String>,
 }
 
 impl Editor {
@@ -58,31 +56,49 @@ impl Editor {
             features,
             backend: backend.into(),
             show_all_modes: false,
-            notice: None,
         }
     }
 
-    /// Take a fresh report from the compositor, keeping the edits that still
-    /// have a display to apply to.
+    /// Take a fresh report from the compositor.  Unsaved edits are kept when
+    /// there are any; a clean editor adopts what the compositor now says, so a
+    /// change made by another tool does not leave the window showing a stale
+    /// arrangement that the next Apply would put back.
     pub fn reload(&mut self, outputs: Vec<Output>) {
+        let keep_edits = self.is_dirty();
         let previous = std::mem::replace(&mut self.outputs, outputs);
         let mut desired = BTreeMap::new();
 
         for output in &self.outputs {
-            let state = self
-                .desired
-                .get(&output.connector)
-                .cloned()
-                .or_else(|| {
+            let old = self.desired.get(&output.connector).cloned();
+            let actual = output.state();
+            let state = if keep_edits {
+                old.or_else(|| {
                     previous
                         .iter()
-                        .find(|old| old.connector == output.connector)
-                        .map(|old| old.state())
+                        .find(|previous| previous.connector == output.connector)
+                        .map(|previous| previous.state())
                 })
-                .unwrap_or_else(|| output.state())
-                .resolved(output);
+                .unwrap_or_else(|| actual.clone())
+            } else if self.features.vrr_on_demand
+                && actual.vrr == Vrr::On
+                && old.as_ref().is_some_and(|state| state.vrr == Vrr::OnDemand)
+                && self
+                    .applied
+                    .as_ref()
+                    .and_then(|layout| layout.get(&output.connector))
+                    .is_some_and(|applied| applied.vrr == Vrr::OnDemand)
+            {
+                // niri reports on-demand as enabled; keep the choice the
+                // window made rather than turning it into plain "on".
+                State {
+                    vrr: Vrr::OnDemand,
+                    ..actual.clone()
+                }
+            } else {
+                actual.clone()
+            };
 
-            desired.insert(output.connector.clone(), state);
+            desired.insert(output.connector.clone(), state.resolved(output));
         }
 
         self.desired = desired;
@@ -123,7 +139,6 @@ impl Editor {
     pub fn select(&mut self, connector: &str) {
         if self.desired.contains_key(connector) {
             self.selected = Some(connector.to_owned());
-            self.notice = None;
         }
     }
 
@@ -310,14 +325,12 @@ impl Editor {
         let placements = layout::auto_arrange(&self.screens());
 
         self.place_all(&placements);
-        self.notice = Some("Displays arranged in a row.".to_owned());
     }
 
     pub fn auto_stack(&mut self) {
         let placements = layout::auto_stack(&self.screens());
 
         self.place_all(&placements);
-        self.notice = Some("Displays stacked in a column.".to_owned());
     }
 
     fn place_all(&mut self, placements: &[(String, (i32, i32))]) {
@@ -343,7 +356,6 @@ impl Editor {
             }
         }
 
-        self.notice = Some(format!("{connector} is now the origin display."));
         true
     }
 
@@ -729,6 +741,46 @@ mod tests {
         assert!(editor.set_origin("HDMI-A-1"));
         assert_eq!(editor.origin(), Some("HDMI-A-1".to_owned()));
         assert_eq!(editor.screen("DP-1").unwrap().rect.x, -1920);
+    }
+
+    #[test]
+    fn a_clean_reload_takes_the_compositor_report() {
+        let mut editor = editor();
+        let mut outputs = editor.outputs.clone();
+
+        outputs[0].scale = 1.5;
+        editor.reload(outputs);
+
+        assert_eq!(editor.state("DP-1").unwrap().scale, 1.5);
+        assert!(!editor.is_dirty());
+    }
+
+    #[test]
+    fn a_dirty_reload_keeps_unsaved_edits() {
+        let mut editor = editor();
+        let mut outputs = editor.outputs.clone();
+
+        editor.set_scale("DP-1", 1.25);
+        outputs[0].scale = 1.5;
+        editor.reload(outputs);
+
+        assert_eq!(editor.state("DP-1").unwrap().scale, 1.25);
+    }
+
+    #[test]
+    fn a_clean_reload_keeps_an_applied_on_demand_choice() {
+        let mut editor = editor();
+
+        editor.features.vrr_on_demand = true;
+        editor.outputs[0].vrr = Vrr::On;
+        editor.set_vrr("DP-1", Vrr::OnDemand);
+
+        let layout = editor.layout();
+
+        editor.save_applied(layout);
+        editor.reload(editor.outputs.clone());
+
+        assert_eq!(editor.state("DP-1").unwrap().vrr, Vrr::OnDemand);
     }
 
     #[test]
