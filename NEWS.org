@@ -28,9 +28,9 @@ studio before asking anyone to build it.
 - The new demo GIF was captured in an isolated headless Sway session; the live
   wlr harness is =scripts/wlr-headless-test.sh=.
 - Mirroring is documented as it actually stands: niri has no native output
-  mirroring, the wlr protocol has no mirror request, Wayfire's native
-  =mode = mirror= is outside vindauga's protocol, and =wl-mirror= is a fullscreen
-  client copy rather than a clone.
+  mirroring, the wlr protocol has no mirror request, Wayfire's own
+  “mode = mirror eDP-1” setting is outside vindauga's protocol, and =wl-mirror=
+  is a fullscreen client copy rather than a clone.
 
 * 0.3.0 — 2026-12-03
 
