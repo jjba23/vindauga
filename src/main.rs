@@ -113,9 +113,9 @@ fn run() -> Result<glib::ExitCode, String> {
                 .config
                 .clone()
                 .unwrap_or_else(settings::default_config_path);
-            let (settings, notice) = load_settings(&path);
+            let settings = command_settings(&path)?;
 
-            print_config(&path, &settings, options.json, notice.as_deref());
+            print_config(&path, &settings, options.json);
 
             Ok(glib::ExitCode::SUCCESS)
         }
@@ -124,7 +124,7 @@ fn run() -> Result<glib::ExitCode, String> {
                 .config
                 .clone()
                 .unwrap_or_else(settings::default_config_path);
-            let (settings, _) = load_settings(&path);
+            let settings = command_settings(&path)?;
 
             print_profiles(&path, &settings, options.json);
 
@@ -182,7 +182,7 @@ fn run() -> Result<glib::ExitCode, String> {
                 .config
                 .clone()
                 .unwrap_or_else(settings::default_config_path);
-            let (settings, _) = load_settings(&path);
+            let settings = command_settings(&path)?;
             let mut backend = open_backend(options.backend)?;
 
             apply_profile(
@@ -199,7 +199,7 @@ fn run() -> Result<glib::ExitCode, String> {
                 .config
                 .clone()
                 .unwrap_or_else(settings::default_config_path);
-            let (settings, _) = load_settings(&path);
+            let settings = command_settings(&path)?;
             let mut backend = open_backend(options.backend)?;
 
             restore(
@@ -216,7 +216,12 @@ fn run() -> Result<glib::ExitCode, String> {
                 .config
                 .clone()
                 .unwrap_or_else(settings::default_config_path);
-            let (settings, _) = load_settings(&path);
+            let (settings, notice) = load_settings(&path);
+
+            if let Some(notice) = notice {
+                eprintln!("vindauga: {notice}");
+            }
+
             let mut backend = open_backend(options.backend)?;
             let outputs = backend.outputs().map_err(|error| error.to_string())?;
             let enabled: Vec<Output> = outputs
@@ -376,6 +381,19 @@ fn load_settings(path: &Path) -> (Settings, Option<String>) {
             Err(error) => (Settings::default(), Some(error)),
         },
         Err(error) => (Settings::default(), Some(error)),
+    }
+}
+
+/// Settings for a command that cannot do its job with the defaults when the
+/// file it was pointed at is broken.  The window deliberately opens anyway;
+/// `config`, `profiles`, `apply` and `restore` must not report success for a
+/// file that failed to load.
+fn command_settings(path: &Path) -> Result<Settings, String> {
+    let (settings, notice) = load_settings(path);
+
+    match notice {
+        Some(error) => Err(error),
+        None => Ok(settings),
     }
 }
 
@@ -616,7 +634,7 @@ fn print_layout(layout: &Layout) {
     }
 }
 
-fn print_config(path: &Path, settings: &Settings, json: bool, notice: Option<&str>) {
+fn print_config(path: &Path, settings: &Settings, json: bool) {
     if json {
         let profiles: Vec<&str> = settings.profile_names();
 
@@ -636,10 +654,6 @@ fn print_config(path: &Path, settings: &Settings, json: bool, notice: Option<&st
                 "profiles": profiles,
             })
         );
-
-        if let Some(notice) = notice {
-            eprintln!("vindauga: {notice}");
-        }
 
         return;
     }
@@ -672,10 +686,6 @@ fn print_config(path: &Path, settings: &Settings, json: bool, notice: Option<&st
             settings.profile_names().join(", ")
         }
     );
-
-    if let Some(notice) = notice {
-        eprintln!("vindauga: {notice}");
-    }
 }
 
 fn print_profiles(path: &Path, settings: &Settings, json: bool) {

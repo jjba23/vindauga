@@ -116,6 +116,18 @@ fn main() {
         "a bad theme name is an error"
     );
 
+    let broken_mode = directory.path().join("broken-mode.scm");
+
+    write(
+        &broken_mode,
+        "(use-modules (vindauga config))\n\
+         (vindauga! #:profiles (list (profile \"bad\" (output \"DP-1\" #:mode \"-1x-1\"))))\n",
+    );
+    assert!(
+        config.read(&broken_mode).is_err(),
+        "a negative resolution is an error, not a preferred mode"
+    );
+
     // A missing settings file is a working, default studio.
     assert_eq!(
         config

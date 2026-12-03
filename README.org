@@ -288,7 +288,10 @@ vindauga [options] [command]
 | =-h=, =--help=      | the help page                                                     |
 | =-V=, =--version=   | the version                                                       |
 
-Exit status is 0 on success and 1 on a failure that has a message on stderr.
+Exit status is 0 on success and 1 on a failure that has a message on stderr. A
+settings file that cannot be read is not an error for the window, which opens
+with the defaults and a banner; commands that need the file (=config=,
+=profiles=, =apply= and =restore=) fail with the Scheme error instead.
 
 * Configuration
 
@@ -400,6 +403,11 @@ interface, and its per-output commands name the output and setting that failed;
 because those commands are not one atomic request, a failure partway through is
 reported and the Revert offered with it puts the previous arrangement back.
 
+niri reports whether VRR is enabled, not whether it was asked for on demand.
+After an on-demand Apply, vindauga keeps the on-demand choice in the window and
+treats the enabled readback as the same state, so the Apply button does not stay
+lit for a change that already happened.
+
 ** LabWC, Sway, River, Wayfire and the wlroots family
 
 The =wlr-output-management-unstable-v1= client reads every head and mode from
@@ -458,10 +466,10 @@ one, and otherwise applies the arrangement in =layout.json=. Use
 
 ** “no display backend found”
 
-The session is not niri and does not expose =wlr-output-management=. Check the
-reported environment with =vindauga list=; =--backend niri= or =--backend wlr=
-will name the failure of one specifically. =NIRI_SOCKET= being set is not enough
-if the socket does not exist.
+The session is not niri and does not expose =wlr-output-management=. The message
+above names what was looked for; =vindauga list= names the backend when one can
+be opened. =--backend niri= or =--backend wlr= names the failure of one
+specifically. =NIRI_SOCKET= being set is not enough if the socket does not exist.
 
 ** niri says the output command is unknown
 

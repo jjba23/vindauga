@@ -989,6 +989,19 @@ impl App {
 
     fn after_apply(self: &Rc<Self>, layout: Layout, before: Layout, message: &str) {
         self.reload_outputs();
+        self.record_applied(layout);
+
+        *self.before.borrow_mut() = Some(before);
+        self.sync_all();
+        self.confirm(message);
+    }
+
+    /// Make the accepted layout what the window shows, and what the next login
+    /// will restore.  A profile Apply and a Revert both go through here, so the
+    /// canvas, the sheet and the Apply button cannot drift away from the
+    /// compositor.
+    fn record_applied(&self, layout: Layout) {
+        self.editor.borrow_mut().adopt(layout.clone());
         self.editor.borrow_mut().save_applied(layout.clone());
 
         let backend = self.backend.borrow().kind().name().to_owned();
@@ -997,10 +1010,6 @@ impl App {
         if let Err(error) = saved.save() {
             eprintln!("vindauga: {error}");
         }
-
-        *self.before.borrow_mut() = Some(before);
-        self.sync_all();
-        self.confirm(message);
     }
 
     fn confirm(self: &Rc<Self>, message: &str) {
@@ -1066,6 +1075,7 @@ impl App {
             Ok(()) => {
                 *self.before.borrow_mut() = None;
                 self.reload_outputs();
+                self.record_applied(layout);
                 self.sync_all();
                 self.set_banner(
                     BannerKind::Success,

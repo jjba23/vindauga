@@ -269,13 +269,15 @@ fn display_rule(value: &SchemeValue) -> Option<DisplayRule> {
             "connector" => connector = text(value),
             "enabled?" => rule.enabled = flag(value),
             "mode" => {
-                let choice = text(value).map(|name| {
+                // The Scheme language has already checked the spelling.  An
+                // alist made by hand has not, so an unreadable mode leaves the
+                // display alone instead of silently asking for the preferred
+                // mode and hiding the typo.
+                let choice = text(value).and_then(|name| {
                     if name.eq_ignore_ascii_case("auto") || name.eq_ignore_ascii_case("preferred") {
-                        ModeChoice::Auto
+                        Some(ModeChoice::Auto)
                     } else {
-                        Mode::parse(&name)
-                            .map(ModeChoice::Fixed)
-                            .unwrap_or(ModeChoice::Auto)
+                        Mode::parse(&name).map(ModeChoice::Fixed)
                     }
                 });
 

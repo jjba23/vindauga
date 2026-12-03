@@ -313,11 +313,18 @@ impl Canvas {
         // neighbour that happens to be drawn after it.
         ordered.sort_by_key(|screen| selected.as_deref() == Some(screen.connector.as_str()));
 
-        for (position, screen) in ordered.iter().enumerate() {
+        for screen in ordered.iter() {
             let rect = fit.rect(screen.rect);
             let chosen = selected.as_deref() == Some(screen.connector.as_str());
             let is_origin = origin.as_deref() == Some(screen.connector.as_str());
-            let number = position + 1;
+            // The paint order puts the selected display last so its halo is
+            // visible; the number must still come from the stable display
+            // order, so the canvas and the list agree about which is 1.
+            let number = screens
+                .iter()
+                .position(|candidate| candidate.connector == screen.connector)
+                .map(|position| position + 1)
+                .unwrap_or(0);
             let state = editor.state(&screen.connector).cloned();
 
             if chosen {

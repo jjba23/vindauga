@@ -188,8 +188,19 @@
                                      text (%names %colours))))))
 
 ;; A mode is `"2560x1440"` with an optional `"@165"`, checked here so a typo is
-;; reported against the display that made it.
+;; reported against the display that made it.  Width and height are positive
+;; whole numbers; the rate is a positive number of hertz, because a panel can
+;; report 59.999.
 (define (%mode who value)
+  (define (pixels? text)
+    (and (not (string-null? text))
+         (string-every char-numeric? text)
+         (> (string->number text) 0)))
+
+  (define (hertz? text)
+    (let ((number (string->number text)))
+      (and number (number? number) (<= 1 number 1000))))
+
   (cond ((not value) 'auto)
         ((and (symbol? value) (memq value '(auto preferred))) 'auto)
         ((and (string? value) (string=? value "")) 'auto)
@@ -200,9 +211,9 @@
                 (rate (and at (substring text (1+ at))))
                 (x (string-index size #\x)))
            (if (or (not x)
-                   (not (string->number (substring size 0 x)))
-                   (not (string->number (substring size (1+ x))))
-                   (and rate (not (string->number rate))))
+                   (not (pixels? (substring size 0 x)))
+                   (not (pixels? (substring size (1+ x))))
+                   (and rate (not (hertz? rate))))
                (%complain who
                            (format #f "is \"~a\", which is not a mode such as \"2560x1440@165\""
                                    value))

@@ -149,8 +149,25 @@ impl Editor {
             let Some(desired) = self.desired.get(&output.connector) else {
                 return false;
             };
-            let desired = desired.resolved(output);
+            let mut desired = desired.resolved(output);
             let current = output.state();
+
+            // niri's output report has a bool for VRR, not the three-way
+            // setting the protocol accepts.  An on-demand layout that has just
+            // been accepted therefore reads back as "on"; if the applied
+            // layout is still the working state, that readback is not another
+            // change waiting to be applied.
+            if self.features.vrr_on_demand
+                && desired.vrr == Vrr::OnDemand
+                && current.vrr == Vrr::On
+                && self
+                    .applied
+                    .as_ref()
+                    .and_then(|layout| layout.get(&output.connector))
+                    .is_some_and(|applied| same_state(applied, &desired))
+            {
+                desired.vrr = Vrr::On;
+            }
 
             !same_state(&desired, &current)
         })
@@ -165,6 +182,38 @@ impl Editor {
         }
 
         layout
+    }
+
+    /// Make a layout the backend accepted the working state.  Without this the
+    /// window would keep showing the arrangement from before an Apply, and a
+    /// second Apply would put that old arrangement back.
+    pub fn adopt(&mut self, layout: Layout) {
+        let mut desired = BTreeMap::new();
+
+        for output in &self.outputs {
+            let state = layout
+                .get(&output.connector)
+                .cloned()
+                .unwrap_or_else(|| output.state())
+                .resolved(output);
+
+            desired.insert(output.connector.clone(), state);
+        }
+
+        self.desired = desired;
+
+        if self
+            .selected
+            .as_deref()
+            .is_none_or(|selected| !self.desired.contains_key(selected))
+        {
+            self.selected = self
+                .outputs
+                .iter()
+                .find(|output| output.enabled)
+                .or_else(|| self.outputs.first())
+                .map(|output| output.connector.clone());
+        }
     }
 
     /// The layout with every mode resolved against its display, which is what
@@ -255,29 +304,6 @@ impl Editor {
         }
 
         guides
-    }
-
-    /// Move a display by a delta in logical pixels, which is what a drag
-    /// gesture produces.
-    pub fn nudge(
-        &mut self,
-        connector: &str,
-        dx: i32,
-        dy: i32,
-        threshold: i32,
-        grid: i32,
-    ) -> Guides {
-        let Some(screen) = self.screen(connector) else {
-            return Guides::default();
-        };
-
-        self.move_to(
-            connector,
-            screen.rect.x + dx,
-            screen.rect.y + dy,
-            threshold,
-            grid,
-        )
     }
 
     pub fn auto_arrange(&mut self) {
@@ -514,24 +540,6 @@ impl Editor {
         }
     }
 
-    /// The saved layout, if there is one, with displays that are gone removed.
-    pub fn saved_layout(&self) -> Option<Layout> {
-        self.applied
-            .as_ref()
-            .map(|layout| {
-                let mut kept = Layout::new();
-
-                for output in &self.outputs {
-                    if let Some(state) = layout.get(&output.connector) {
-                        kept.insert(output.connector.clone(), state.clone());
-                    }
-                }
-
-                kept
-            })
-            .filter(|layout| !layout.is_empty())
-    }
-
     pub fn save_applied(&mut self, layout: Layout) {
         self.applied = Some(layout);
     }
@@ -609,6 +617,39 @@ mod tests {
     #[test]
     fn a_fresh_editor_has_nothing_to_apply() {
         assert!(!editor().is_dirty());
+    }
+
+    #[test]
+    fn adopting_a_layout_makes_it_the_working_state() {
+        let mut editor = editor();
+        let mut layout = Layout::new();
+        let mut changed = editor.state("DP-1").unwrap().clone();
+
+        changed.scale = 1.5;
+        layout.insert("DP-1", changed);
+        editor.adopt(layout);
+
+        assert_eq!(editor.state("DP-1").unwrap().scale, 1.5);
+    }
+
+    #[test]
+    fn an_applied_on_demand_layout_is_not_dirty_when_it_reads_back_as_on() {
+        let mut editor = editor();
+
+        editor.features.vrr_on_demand = true;
+        editor.outputs[0].vrr = Vrr::On;
+        editor.set_vrr("DP-1", Vrr::OnDemand);
+
+        assert!(editor.is_dirty(), "choosing on-demand is a real change");
+
+        let layout = editor.layout();
+
+        editor.save_applied(layout);
+
+        assert!(
+            !editor.is_dirty(),
+            "the accepted on-demand layout should not stay pending after a bool readback"
+        );
     }
 
     #[test]
