@@ -286,6 +286,53 @@ mod tests {
     }
 
     #[test]
+    fn a_fixed_mode_plans_a_head_that_advertises_none() {
+        let mut disabled = output("HEADLESS-2");
+
+        disabled.modes.clear();
+        disabled.current = None;
+        disabled.enabled = false;
+        disabled.position = (1920, 0);
+
+        let outputs = vec![output("HEADLESS-1"), disabled];
+        let mut layout = Layout::new();
+
+        layout.insert("HEADLESS-1", state(0, 0));
+        layout.insert(
+            "HEADLESS-2",
+            State {
+                enabled: true,
+                mode: Some(Mode::new(1920, 1080, 0)),
+                ..state(1920, 0)
+            },
+        );
+
+        let screens = planned_screens(&layout, &outputs).expect("fixed mode");
+
+        assert_eq!(screens.len(), 2);
+        assert_eq!(screens[1].connector, "HEADLESS-2");
+    }
+
+    #[test]
+    fn an_unavailable_fixed_mode_is_refused_not_substituted() {
+        let outputs = vec![output("DP-1")];
+        let mut layout = Layout::new();
+
+        layout.insert(
+            "DP-1",
+            State {
+                enabled: true,
+                mode: Some(Mode::new(3840, 2160, 60_000)),
+                ..state(0, 0)
+            },
+        );
+
+        let error = planned_screens(&layout, &outputs).expect_err("unsupported mode");
+
+        assert!(error.contains("no usable mode"), "{error}");
+    }
+
+    #[test]
     fn a_sensible_layout_passes() {
         let outputs = vec![output("DP-1"), output("HDMI-A-1")];
         let mut layout = Layout::new();

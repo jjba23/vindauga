@@ -91,22 +91,27 @@ pub fn show(application: &gtk::Application, outputs: &[Output], seconds: u32, _p
 
     let windows = Rc::new(windows);
 
-    for window in windows.iter() {
-        let key = gtk::EventControllerKey::new();
-        let group = Rc::clone(&windows);
+    if !layer_shell {
+        // A layer surface uses KeyboardMode::None so it never takes focus from
+        // the desk; the fullscreen fallback windows can receive keys, so keep
+        // Escape as their early dismissal.
+        for window in windows.iter() {
+            let key = gtk::EventControllerKey::new();
+            let group = Rc::clone(&windows);
 
-        key.connect_key_pressed(move |_, key, _, _| {
-            if key == gtk::gdk::Key::Escape {
-                for window in group.iter() {
-                    window.close();
+            key.connect_key_pressed(move |_, key, _, _| {
+                if key == gtk::gdk::Key::Escape {
+                    for window in group.iter() {
+                        window.close();
+                    }
+
+                    glib::Propagation::Stop
+                } else {
+                    glib::Propagation::Proceed
                 }
-
-                glib::Propagation::Stop
-            } else {
-                glib::Propagation::Proceed
-            }
-        });
-        window.add_controller(key);
+            });
+            window.add_controller(key);
+        }
     }
 
     let group = Rc::clone(&windows);
@@ -149,13 +154,26 @@ fn monitor_for(
 }
 
 fn content(number: usize, output: &Output) -> gtk::Box {
+    // The root has to fill the layer surface: it is what paints the accent
+    // background.  The labels sit in a child that is centered inside it; with
+    // the old single box, an explicit Center alignment made the background
+    // only as tall as the text, leaving black bands above and below on niri.
+    let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
+
+    root.add_css_class("identify-root");
+    root.set_hexpand(true);
+    root.set_vexpand(true);
+    root.set_halign(gtk::Align::Fill);
+    root.set_valign(gtk::Align::Fill);
+
+    let top = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let bottom = gtk::Box::new(gtk::Orientation::Vertical, 0);
     let content = gtk::Box::new(gtk::Orientation::Vertical, 2);
 
-    content.add_css_class("identify-root");
-    content.set_hexpand(true);
-    content.set_vexpand(true);
-    content.set_valign(gtk::Align::Center);
+    top.set_vexpand(true);
+    bottom.set_vexpand(true);
     content.set_halign(gtk::Align::Fill);
+    content.set_valign(gtk::Align::Center);
 
     let number = {
         let label = gtk::Label::new(Some(&number.to_string()));
@@ -197,8 +215,11 @@ fn content(number: usize, output: &Output) -> gtk::Box {
     content.append(&name);
     content.append(&mode);
     content.append(&brand);
+    root.append(&top);
+    root.append(&content);
+    root.append(&bottom);
 
-    content
+    root
 }
 
 /// A small GTK application that only shows the overlays, for `vindauga

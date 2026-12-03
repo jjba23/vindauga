@@ -442,9 +442,17 @@ impl Output {
     }
 
     /// The closest mode to `wanted` that this output actually has.
+    ///
+    /// A fixed request that the output does not offer is not silently turned
+    /// into a different resolution: it stays absent so the caller can refuse
+    /// the layout.  The one exception is an output with no advertised modes at
+    /// all (a disabled head): the wlr backend can still pass that request to
+    /// `set_custom_mode`.
     pub fn resolve_mode(&self, wanted: Option<&Mode>) -> Option<Mode> {
         match wanted {
-            Some(wanted) => Mode::closest(&self.modes, wanted).cloned(),
+            Some(wanted) => Mode::closest(&self.modes, wanted)
+                .cloned()
+                .or_else(|| self.modes.is_empty().then(|| wanted.clone())),
             None => self.preferred_mode().cloned(),
         }
     }
@@ -470,7 +478,11 @@ impl State {
 
         resolved.mode = output.resolve_mode(self.mode.as_ref());
         resolved.scale = self.scale.clamp(MIN_SCALE, MAX_SCALE);
-        resolved.enabled = self.enabled && !output.modes.is_empty();
+        // A disabled head can advertise no modes, but an explicitly enabled
+        // state with a fixed mode can still bring it back (wlr uses a custom
+        // mode for that).  Leave the decision to planned_screens/apply, which
+        // can report a missing mode instead of silently keeping the head off.
+        resolved.enabled = self.enabled;
 
         resolved
     }
@@ -674,6 +686,70 @@ mod tests {
             (1440, 2560)
         );
         assert_eq!(logical_size(None, 1.0, Transform::Normal), (0, 0));
+    }
+
+    #[test]
+    fn a_fixed_mode_survives_an_output_that_has_dropped_its_modes() {
+        let mut output = Output {
+            connector: "HEADLESS-2".to_owned(),
+            description: String::new(),
+            make: String::new(),
+            model: String::new(),
+            serial: None,
+            physical_mm: None,
+            modes: Vec::new(),
+            current: None,
+            enabled: false,
+            position: (0, 0),
+            scale: 1.0,
+            transform: Transform::Normal,
+            vrr: Vrr::Off,
+            vrr_supported: false,
+        };
+        let wanted = Mode::new(1920, 1080, 0);
+
+        assert_eq!(output.resolve_mode(Some(&wanted)), Some(wanted.clone()));
+
+        let state = State {
+            enabled: true,
+            mode: Some(wanted.clone()),
+            scale: 1.0,
+            transform: Transform::Normal,
+            position: (0, 0),
+            vrr: Vrr::Off,
+        }
+        .resolved(&output);
+
+        assert!(state.enabled);
+        assert_eq!(state.mode, Some(wanted));
+
+        // An auto choice has nothing to fall back on, so it stays absent; the
+        // backend reports that instead of pretending the display came back.
+        output.enabled = true;
+        assert_eq!(output.preferred_mode(), None);
+    }
+
+    #[test]
+    fn an_unavailable_fixed_mode_is_not_replaced_with_a_different_one() {
+        let output = Output {
+            connector: "HDMI-A-1".to_owned(),
+            description: String::new(),
+            make: String::new(),
+            model: String::new(),
+            serial: None,
+            physical_mm: None,
+            modes: vec![Mode::new(1920, 1080, 60_000)],
+            current: Some(Mode::new(1920, 1080, 60_000)),
+            enabled: true,
+            position: (0, 0),
+            scale: 1.0,
+            transform: Transform::Normal,
+            vrr: Vrr::Off,
+            vrr_supported: false,
+        };
+        let unsupported = Mode::new(3840, 2160, 60_000);
+
+        assert_eq!(output.resolve_mode(Some(&unsupported)), None);
     }
 
     #[test]

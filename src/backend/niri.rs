@@ -239,10 +239,10 @@ impl Backend for Niri {
             }
 
             if wanted.position != current.position || !current.enabled {
-                let x = wanted.position.0.to_string();
-                let y = wanted.position.1.to_string();
+                let arguments = position_arguments(wanted.position.0, wanted.position.1);
+                let references: Vec<&str> = arguments.iter().map(String::as_str).collect();
 
-                self.change(connector, "position", &["set", &x, &y])?;
+                self.change(connector, "position", &references)?;
             }
         }
 
@@ -347,6 +347,25 @@ fn run(arguments: &[&str]) -> Result<String, BackendError> {
     String::from_utf8(output.stdout).map_err(|_| {
         BackendError::Failed("niri answered with something that is not UTF-8".to_owned())
     })
+}
+
+/// The arguments for `niri msg output <connector> position`.
+///
+/// niri parses this command line with clap; a negative coordinate would be
+/// read as an option unless `--` ends the options first.  Keeping the argument
+/// construction here makes that easy to test without touching a session.
+fn position_arguments(x: i32, y: i32) -> Vec<String> {
+    let x = x.to_string();
+    let y = y.to_string();
+    let mut arguments = vec!["set".to_owned()];
+
+    if x.starts_with('-') || y.starts_with('-') {
+        arguments.push("--".to_owned());
+    }
+
+    arguments.push(x);
+    arguments.push(y);
+    arguments
 }
 
 /// The first `major.minor` in a version string, e.g. `26.04` in
@@ -468,6 +487,14 @@ mod tests {
         assert!(!runtime_output_available("niri 25.02"));
         assert!(!runtime_output_available("niri 0.1.9"));
         assert_eq!(version_pair("niri 26.04 (unknown commit)"), Some((26, 4)));
+    }
+
+    #[test]
+    fn a_negative_position_is_not_read_as_an_option() {
+        assert_eq!(position_arguments(0, -40), vec!["set", "--", "0", "-40"]);
+        assert_eq!(position_arguments(-176, 0), vec!["set", "--", "-176", "0"]);
+        assert_eq!(position_arguments(0, 0), vec!["set", "0", "0"]);
+        assert_eq!(position_arguments(1280, 720), vec!["set", "1280", "720"]);
     }
 
     #[test]

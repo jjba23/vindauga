@@ -16,6 +16,7 @@
 //! error — so the state here keeps the head and mode proxies from the read
 //! pass and builds the next configuration from them.
 
+use wayland_client::event_created_child;
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::wl_output::Transform as WlrTransform;
 use wayland_client::protocol::wl_registry;
@@ -120,6 +121,7 @@ impl Head {
         let mut modes: Vec<Mode> = self.modes.iter().map(HeadMode::as_mode).collect();
 
         modes.sort();
+        modes.dedup();
 
         Output {
             connector: self.name.clone(),
@@ -262,13 +264,21 @@ impl Backend for Wlr {
 
         enum Plan {
             Enable {
-                mode: ZwlrOutputModeV1,
+                mode: ModeTarget,
                 position: (i32, i32),
                 scale: f64,
                 transform: Transform,
                 vrr: Vrr,
             },
             Disable,
+        }
+
+        /// A mode object only exists while the compositor advertises it.  A
+        /// disabled head can lose its mode objects (Sway does); `set_custom_mode`
+        /// is the protocol's way to give it a size without one.
+        enum ModeTarget {
+            Advertised(ZwlrOutputModeV1),
+            Custom(Mode),
         }
 
         let mut plans: Vec<(ZwlrOutputHeadV1, Plan)> = Vec::with_capacity(self.state.heads.len());
@@ -286,11 +296,11 @@ impl Backend for Wlr {
                     if state.enabled {
                         let Some(mode) = state.mode.as_ref() else {
                             return Err(BackendError::Failed(format!(
-                                "{} has no mode to switch to",
+                                "{} has no mode to switch to; choose a resolution for it first",
                                 head.name
                             )));
                         };
-                        let Some(proxy) = head
+                        let mode = head
                             .modes
                             .iter()
                             .find(|candidate| {
@@ -298,17 +308,11 @@ impl Backend for Wlr {
                                     && candidate.height == mode.height
                                     && candidate.refresh_mhz == mode.refresh_mhz
                             })
-                            .map(|candidate| candidate.proxy.clone())
-                        else {
-                            return Err(BackendError::Failed(format!(
-                                "{} no longer offers {}; refresh the window",
-                                head.name,
-                                mode.describe()
-                            )));
-                        };
+                            .map(|candidate| ModeTarget::Advertised(candidate.proxy.clone()))
+                            .unwrap_or_else(|| ModeTarget::Custom(mode.clone()));
 
                         Plan::Enable {
-                            mode: proxy,
+                            mode,
                             position: state.position,
                             scale: state.scale,
                             transform: state.transform,
@@ -335,7 +339,7 @@ impl Backend for Wlr {
                         };
 
                         Plan::Enable {
-                            mode: current,
+                            mode: ModeTarget::Advertised(current),
                             position: head.position,
                             scale: head.scale,
                             transform: head.transform,
@@ -374,7 +378,15 @@ impl Backend for Wlr {
                 } => {
                     let configuration_head = configuration.enable_head(head, &self.qh, ());
 
-                    configuration_head.set_mode(mode);
+                    match mode {
+                        ModeTarget::Advertised(mode) => configuration_head.set_mode(mode),
+                        ModeTarget::Custom(mode) => configuration_head.set_custom_mode(
+                            mode.width as i32,
+                            mode.height as i32,
+                            mode.refresh_mhz as i32,
+                        ),
+                    }
+
                     configuration_head.set_position(position.0, position.1);
                     configuration_head.set_scale(*scale);
                     configuration_head.set_transform(transform_to(*transform));
@@ -460,6 +472,14 @@ impl Dispatch<ZwlrOutputManagerV1, ()> for State {
             _ => {}
         }
     }
+
+    // Head events create the zwlr_output_head_v1 proxies.  wayland-rs needs
+    // the user data for those proxies before it can deliver the event; the
+    // generated default panics, which is how a missing specialization turns
+    // into a protocol client that dies on its first real compositor.
+    event_created_child!(State, ZwlrOutputManagerV1, [
+        0 => (ZwlrOutputHeadV1, ()),
+    ]);
 }
 
 impl Dispatch<ZwlrOutputHeadV1, ()> for State {
@@ -520,6 +540,11 @@ impl Dispatch<ZwlrOutputHeadV1, ()> for State {
             world.heads.retain(|head| head.proxy != *proxy);
         }
     }
+
+    // The head's Mode event (opcode 3) creates a zwlr_output_mode_v1 proxy.
+    event_created_child!(State, ZwlrOutputHeadV1, [
+        3 => (ZwlrOutputModeV1, ()),
+    ]);
 }
 
 impl Dispatch<ZwlrOutputModeV1, ()> for State {

@@ -32,6 +32,10 @@ pub struct Editor {
     pub features: Features,
     pub backend: String,
     pub show_all_modes: bool,
+    /// Modes remembered from the last saved arrangement for heads whose
+    /// compositor currently advertises none.  A hint, not part of the edit:
+    /// it is used only when such a head is switched back on.
+    saved_modes: BTreeMap<String, Mode>,
 }
 
 impl Editor {
@@ -56,6 +60,7 @@ impl Editor {
             features,
             backend: backend.into(),
             show_all_modes: false,
+            saved_modes: BTreeMap::new(),
         }
     }
 
@@ -121,6 +126,25 @@ impl Editor {
             applied
                 .displays
                 .retain(|connector, _| self.desired.contains_key(connector));
+        }
+    }
+
+    /// Recover the mode a display had in the last saved arrangement when the
+    /// compositor no longer advertises any for it (Sway does this while a head
+    /// is disabled).  This is a hint for enabling the display, not an edit: it
+    /// must not make a fresh editor dirty or stop compositor reloads.
+    pub fn offer_saved_modes(&mut self, saved: &Layout) {
+        for output in &self.outputs {
+            if !output.modes.is_empty() {
+                continue;
+            }
+
+            if let Some(mode) = saved
+                .get(&output.connector)
+                .and_then(|state| state.mode.clone())
+            {
+                self.saved_modes.insert(output.connector.clone(), mode);
+            }
         }
     }
 
@@ -367,15 +391,30 @@ impl Editor {
             .state(connector)
             .map(|state| state.position)
             .unwrap_or((0, 0));
+        let recovered = self.saved_modes.get(connector).cloned();
+        let mut placed = position;
+
+        if enabled
+            && output.modes.is_empty()
+            && self
+                .state(connector)
+                .is_none_or(|state| state.mode.is_none())
+            && recovered.is_none()
+        {
+            return;
+        }
+
+        if enabled
+            && let Some(state) = self.state_mut(connector)
+            && state.mode.is_none()
+        {
+            state.mode = output.preferred_mode().cloned().or(recovered);
+        }
+
         let (width, height) = self
             .resolved(connector)
             .map(|state| state.logical_size())
             .unwrap_or((0, 0));
-        let mut placed = position;
-
-        if enabled && output.modes.is_empty() {
-            return;
-        }
 
         if enabled {
             // A display coming back has the position it had; a display that
@@ -400,11 +439,6 @@ impl Editor {
 
         if let Some(state) = self.state_mut(connector) {
             state.enabled = enabled;
-
-            if state.enabled && state.mode.is_none() {
-                state.mode = output.preferred_mode().cloned();
-            }
-
             state.position = placed;
         }
     }
@@ -687,6 +721,52 @@ mod tests {
         let screen = editor.screen("HDMI-A-1").expect("the display is there");
 
         assert!(!screen.rect.intersects(editor.screen("DP-1").unwrap().rect));
+    }
+
+    #[test]
+    fn a_saved_mode_lets_a_head_with_no_modes_come_back() {
+        let mut right = output("HDMI-A-1", 2560, 1440);
+
+        right.modes.clear();
+        right.current = None;
+        right.enabled = false;
+
+        let mut editor = Editor::new(vec![right], Features::default(), "wlr-output-management");
+        let mut saved = Layout::new();
+
+        saved.insert(
+            "HDMI-A-1",
+            State {
+                enabled: false,
+                mode: Some(Mode::new(2560, 1440, 60_000)),
+                scale: 1.0,
+                transform: Transform::Normal,
+                position: (0, 0),
+                vrr: Vrr::Off,
+            },
+        );
+        editor.offer_saved_modes(&saved);
+
+        assert!(
+            !editor.is_dirty(),
+            "a saved mode on an off display is a hint, not an edit"
+        );
+
+        // A clean reload replaces the desired states; the hint must survive it.
+        editor.reload(editor.outputs.clone());
+        assert!(!editor.is_dirty());
+        editor.set_enabled("HDMI-A-1", true);
+
+        assert!(editor.state("HDMI-A-1").unwrap().enabled);
+        assert_eq!(
+            editor.state("HDMI-A-1").unwrap().mode,
+            Some(Mode::new(2560, 1440, 60_000))
+        );
+        let screens = editor.screens();
+
+        assert_eq!(screens.len(), 1);
+        assert_eq!(screens[0].rect.width, 2560);
+        assert_eq!(screens[0].rect.height, 1440);
     }
 
     #[test]

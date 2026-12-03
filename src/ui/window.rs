@@ -340,6 +340,12 @@ impl App {
             },
         );
 
+        if let Some(saved) = SavedLayout::load()
+            && (saved.backend.is_empty() || saved.backend == backend_kind.name())
+        {
+            editor.offer_saved_modes(&saved.layout);
+        }
+
         editor.show_all_modes = settings.show_all_modes;
 
         if let Some(selected) = ui_state.selected.as_deref() {

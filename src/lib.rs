@@ -171,10 +171,20 @@ impl DisplayRule {
 
         if let Some(choice) = &self.mode {
             state.mode = match choice {
-                ModeChoice::Auto => output.preferred_mode().cloned(),
+                // A disabled head may have dropped its mode objects.  Keep the
+                // mode already in the state (when there is one) rather than
+                // turning a re-enable into a no-op.
+                ModeChoice::Auto => output
+                    .preferred_mode()
+                    .cloned()
+                    .or_else(|| state.mode.clone()),
+                // Keep a fixed request even when the output has no close
+                // mode.  If modes are advertised, the layout is then refused
+                // rather than silently switched to a different resolution;
+                // if there are none, wlr can use set_custom_mode.
                 ModeChoice::Fixed(wanted) => Mode::closest(&output.modes, wanted)
                     .cloned()
-                    .or_else(|| output.preferred_mode().cloned()),
+                    .or_else(|| Some(wanted.clone())),
             };
         }
 
@@ -193,8 +203,6 @@ impl DisplayRule {
         if let Some(vrr) = self.vrr {
             state.vrr = if output.vrr_supported { vrr } else { Vrr::Off };
         }
-
-        state.enabled &= !output.modes.is_empty();
 
         state
     }
@@ -422,6 +430,46 @@ mod tests {
 
         assert!(layout.get("eDP-1").unwrap().enabled);
         assert_eq!(missing, vec!["DP-1".to_owned()]);
+    }
+
+    #[test]
+    fn a_fixed_mode_can_bring_back_a_head_with_no_advertised_modes() {
+        let output = Output {
+            connector: "HDMI-A-1".to_owned(),
+            description: String::new(),
+            make: String::new(),
+            model: String::new(),
+            serial: None,
+            physical_mm: None,
+            modes: Vec::new(),
+            current: None,
+            enabled: false,
+            position: (0, 0),
+            scale: 1.0,
+            transform: Transform::Normal,
+            vrr: Vrr::Off,
+            vrr_supported: false,
+        };
+        let profile = Profile {
+            name: "wake".to_owned(),
+            disable_others: false,
+            displays: vec![DisplayRule {
+                connector: "HDMI-A-1".to_owned(),
+                enabled: Some(true),
+                mode: Some(ModeChoice::Fixed(Mode::new(1920, 1080, 0))),
+                scale: None,
+                transform: None,
+                position: Some((0, 0)),
+                vrr: None,
+            }],
+        };
+
+        let (layout, missing) = profile.resolve(std::slice::from_ref(&output));
+        let state = layout.get("HDMI-A-1").unwrap();
+
+        assert!(missing.is_empty());
+        assert!(state.enabled);
+        assert_eq!(state.mode, Some(Mode::new(1920, 1080, 0)));
     }
 
     #[test]
