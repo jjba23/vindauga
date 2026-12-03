@@ -1096,7 +1096,7 @@ impl App {
 
         // A build in target/ is not a path the next login can rely on.  Leave
         // it to a person who has installed the binary to turn this on.
-        let Some(executable) = stable_executable() else {
+        let Some(executable) = autostart::executable_for_login() else {
             return format!(
                 "{message}  Install vindauga to a stable path, then turn on Restore at login in Options."
             );
@@ -2521,8 +2521,19 @@ impl App {
             let Some(app) = weak.upgrade() else {
                 return glib::Propagation::Stop;
             };
-            let executable = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("vindauga"));
             let result = if wanted {
+                let Some(executable) = autostart::executable_for_login() else {
+                    app.set_banner(
+                        BannerKind::Error,
+                        "vindauga is running from a build or package-store path that the next login \
+                         cannot rely on.  Install it to a stable path first.",
+                        false,
+                        false,
+                    );
+
+                    return glib::Propagation::Stop;
+                };
+
                 autostart::enable(&executable, false)
             } else {
                 autostart::disable(false)
@@ -2612,20 +2623,6 @@ impl App {
         body.append(&buttons);
         self.options.append(&session);
         self.sync_swatches();
-    }
-}
-
-/// The binary a login service may point at.  A cargo build in target/ is
-/// temporary, so a Keep from one does not install a service that would fail at
-/// the next login; `vindauga autostart enable` remains an explicit override.
-fn stable_executable() -> Option<PathBuf> {
-    let path = std::env::current_exe().ok()?;
-    let text = path.to_string_lossy();
-
-    if text.contains("/target/") || text.contains("/.cargo/") {
-        None
-    } else {
-        Some(path)
     }
 }
 

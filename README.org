@@ -164,7 +164,8 @@ does nothing, because a settings window that lies is worse than one that explain
 - The service is a systemd user unit (or an XDG autostart entry where the
   target is not part of the session).  Enabling names the running executable, so a Keep
   from a build in =target/= will not install a service; install vindauga to a
-  stable path and use the Options switch instead.
+  stable path and use the Options switch instead.  Both refuse a build tree or a
+  bare package-store path, because the next login must still find the binary.
 - The same control is =vindauga autostart enable=, =disable= and =status=, which
   is what an installer or a script should call.
 - =restore --if-present= exits quietly when nothing has been saved yet, which is

@@ -5,16 +5,16 @@
 
 //! Restore the last arrangement when the session starts.
 //!
-//! A compositor forgets a runtime display change at logout.  `vindauga apply`
-//! already writes `layout.json`; this module arranges for `vindauga restore` to
-//! be run by the session so a reboot lands on the same desk.
+//! A compositor forgets a runtime display change at logout.  A kept Apply (or
+//! `vindauga save`) writes `layout.json`; this module arranges for `vindauga
+//! restore` to be run by the session so a reboot lands on the same desk.
 //!
 //! A systemd user service is the preferred mechanism because it starts after
 //! `graphical-session.target`, the point at which the compositor and its
-//! Wayland socket exist.  On a session without a systemd user manager, an XDG
-//! autostart entry does the same job for compositors that read that directory.
-//! Either way the unit/entry names this executable, so it is most useful after
-//! vindauga has been installed to a stable path.
+//! Wayland socket exist.  On a session that does not start that target, an XDG
+//! autostart entry is written instead; it works where the desktop reads that
+//! directory.  Either way the unit/entry names a stable executable path, never
+//! a cargo build tree or a package-store path that may be collected.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -89,6 +89,74 @@ pub fn systemd_path() -> PathBuf {
 
 pub fn xdg_path() -> PathBuf {
     config_home().join("autostart").join(DESKTOP_NAME)
+}
+
+/// The path a login service should name.
+///
+/// `current_exe` resolves symlinks, which turns a profile install into a Nix
+/// or Guix store path that can be garbage-collected.  Prefer the path the
+/// program was invoked through, or a profile wrapper that resolves to the same
+/// binary.  A cargo build under `target/`, and a bare store path with no stable
+/// wrapper, are not things the next login should depend on.
+pub fn executable_for_login() -> Option<PathBuf> {
+    let current = std::env::current_exe().ok()?;
+    let resolved = std::fs::canonicalize(&current).unwrap_or_else(|_| current.clone());
+    let mut candidates = Vec::new();
+
+    if let Some(invoked) = std::env::args_os().next() {
+        let invoked = PathBuf::from(invoked);
+
+        if invoked.is_absolute() {
+            candidates.push(invoked);
+        }
+    }
+
+    if let Some(home) = std::env::var_os("HOME").filter(|value| !value.is_empty()) {
+        let home = PathBuf::from(home);
+
+        candidates.extend([
+            home.join(".local/bin/vindauga"),
+            home.join(".cargo/bin/vindauga"),
+            home.join(".guix-profile/bin/vindauga"),
+            home.join(".nix-profile/bin/vindauga"),
+        ]);
+    }
+
+    for candidate in [
+        "/run/current-system/sw/bin/vindauga",
+        "/usr/local/bin/vindauga",
+        "/usr/bin/vindauga",
+    ] {
+        candidates.push(PathBuf::from(candidate));
+    }
+
+    for candidate in candidates {
+        if !candidate.is_file() || is_transient(&candidate) {
+            continue;
+        }
+
+        let candidate_resolved =
+            std::fs::canonicalize(&candidate).unwrap_or_else(|_| candidate.clone());
+
+        if candidate_resolved == resolved {
+            return Some(candidate);
+        }
+    }
+
+    if is_transient(&current) {
+        None
+    } else {
+        Some(current)
+    }
+}
+
+/// A cargo build tree or a bare package-store path is not a durable login
+/// target.  A profile symlink that resolves to it is durable, and is found
+/// before this check.
+fn is_transient(path: &Path) -> bool {
+    let text = path.to_string_lossy();
+
+    text.contains("/target/") || text.starts_with("/nix/store/") || text.starts_with("/gnu/store/")
 }
 
 /// Whether a systemd user manager can be talked to in this session.

@@ -57,7 +57,7 @@ Autostart actions:
   disable               remove it
 
 Examples:
-  vindauga                          arrange on screen and press Apply
+  vindauga                          arrange, then press Apply and Keep
   vindauga dump                     print the arrangement as a profile form
   vindauga apply desk                put the desk profile back
   vindauga restore                  what the last Keep saved, at login
@@ -259,14 +259,18 @@ fn run() -> Result<glib::ExitCode, String> {
         }
         Command::Autostart => {
             let action = options.autostart.unwrap_or(AutostartAction::Status);
-            let executable = std::env::current_exe()
-                .map_err(|error| format!("could not find this executable: {error}"))?;
 
             match action {
                 AutostartAction::Status => {
                     print_autostart(&vindauga::autostart::status(), options.json);
                 }
                 AutostartAction::Enable => {
+                    let executable =
+                        vindauga::autostart::executable_for_login().ok_or_else(|| {
+                            "vindauga is running from a build or package-store path that the next \
+                         login cannot rely on; install it to a stable path first"
+                                .to_owned()
+                        })?;
                     let status = vindauga::autostart::enable(&executable, options.dry_run)?;
 
                     if !options.dry_run {
@@ -664,8 +668,8 @@ fn restore(
         }
         None => {
             return Err(format!(
-                "nothing is saved at {}.  Arrange the displays, press Apply, and run \
-                 “vindauga save” once to keep the arrangement for the next login.",
+                "nothing is saved at {}.  Arrange the displays, press Apply and then Keep (or \
+                 run “vindauga save” once) to keep the arrangement for the next login.",
                 layout_path().display()
             ));
         }

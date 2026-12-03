@@ -17,6 +17,7 @@ struct Sandbox {
     home: PathBuf,
     empty_bin: PathBuf,
     fake_bin: PathBuf,
+    launcher: PathBuf,
 }
 
 impl Sandbox {
@@ -30,12 +31,23 @@ impl Sandbox {
         let home = root.join("home");
         let empty_bin = root.join("empty-bin");
         let fake_bin = root.join("fake-bin");
+        let launcher = root.join("bin/vindauga");
 
         let _ = fs::remove_dir_all(&root);
 
         for directory in [&config, &state, &home, &empty_bin, &fake_bin] {
             fs::create_dir_all(directory).expect("create sandbox directory");
         }
+
+        fs::create_dir_all(launcher.parent().expect("launcher directory"))
+            .expect("create launcher directory");
+
+        // A symlink outside target/ is the stable path a login service should
+        // name; the test harness uses one so it exercises the same guard as an
+        // installed binary.
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_vindauga"), &launcher)
+            .expect("link test binary");
 
         let systemctl = fake_bin.join("systemctl");
         let script = format!(
@@ -68,6 +80,7 @@ impl Sandbox {
             home,
             empty_bin,
             fake_bin,
+            launcher,
         }
     }
 
@@ -80,7 +93,7 @@ impl Sandbox {
     }
 
     fn run_with_env(&self, path: &Path, arguments: &[&str], extra: &[(&str, &str)]) -> Output {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_vindauga"));
+        let mut command = Command::new(&self.launcher);
 
         command
             .args(arguments)
