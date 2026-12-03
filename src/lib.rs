@@ -28,8 +28,11 @@ pub mod identify;
 pub mod layout;
 pub mod model;
 pub mod preview;
+pub mod profile;
+pub mod restore;
 pub mod settings;
 pub mod state;
+pub mod transaction;
 pub mod ui;
 
 pub use model::{Layout, Mode, Output, State, Transform, Vrr};
@@ -160,6 +163,10 @@ pub struct DisplayRule {
     pub transform: Option<Transform>,
     pub position: Option<(i32, i32)>,
     pub vrr: Option<Vrr>,
+    /// The display must be connected for this profile to be applied.  Rules
+    /// are optional unless `#:required? #t` says otherwise; a missing required
+    /// dock blocks an owning profile instead of disabling the rest of the desk.
+    pub required: bool,
 }
 
 impl DisplayRule {
@@ -174,16 +181,13 @@ impl DisplayRule {
                 // A disabled head may have dropped its mode objects.  Keep the
                 // mode already in the state (when there is one) rather than
                 // turning a re-enable into a no-op.
-                ModeChoice::Auto => output
-                    .preferred_mode()
-                    .cloned()
-                    .or_else(|| state.mode.clone()),
+                ModeChoice::Auto => output.resolve_mode(None).or_else(|| state.mode.clone()),
                 // Keep a fixed request even when the output has no close
                 // mode.  If modes are advertised, the layout is then refused
                 // rather than silently switched to a different resolution;
                 // if there are none, wlr can use set_custom_mode.
-                ModeChoice::Fixed(wanted) => Mode::closest(&output.modes, wanted)
-                    .cloned()
+                ModeChoice::Fixed(wanted) => output
+                    .resolve_mode(Some(wanted))
                     .or_else(|| Some(wanted.clone())),
             };
         }
@@ -222,14 +226,12 @@ impl Profile {
     ///
     /// Displays the profile does not mention keep what they have unless
     /// `disable_others` is set.  Rules for displays that are not connected are
-    /// reported back instead of being an error: a dock profile is written for
-    /// a dock that is not plugged in right now.
-    pub fn resolve(&self, outputs: &[Output]) -> (Layout, Vec<String>) {
-        let mut layout = Layout::new();
-
-        for output in outputs {
-            layout.insert(output.connector.clone(), output.state());
-        }
+    /// reported back instead of being an error here: a dock profile is written
+    /// for a dock that is not plugged in right now.  This is the low-level
+    /// layout resolution; callers that apply a profile must use
+    /// [`profile::preflight`], which enforces `#:required? #t` rules.
+    pub(crate) fn resolve(&self, outputs: &[Output]) -> (Layout, Vec<String>) {
+        let mut layout = Layout::from_outputs(outputs);
 
         let mut missing = Vec::new();
 
@@ -423,6 +425,7 @@ mod tests {
                 transform: None,
                 position: None,
                 vrr: None,
+                required: false,
             }],
         };
 
@@ -461,6 +464,7 @@ mod tests {
                 transform: None,
                 position: Some((0, 0)),
                 vrr: None,
+                required: false,
             }],
         };
 

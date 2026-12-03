@@ -262,6 +262,7 @@ fn display_rule(value: &SchemeValue) -> Option<DisplayRule> {
         transform: None,
         position: None,
         vrr: None,
+        required: false,
     };
 
     for (key, value) in entries {
@@ -287,6 +288,7 @@ fn display_rule(value: &SchemeValue) -> Option<DisplayRule> {
             "transform" => rule.transform = text(value).as_deref().and_then(Transform::parse),
             "position" => rule.position = position(value),
             "vrr" => rule.vrr = vrr(value),
+            "required?" => rule.required = flag(value).unwrap_or(false),
             _ => {}
         }
     }
@@ -464,6 +466,10 @@ pub fn profile_as_scheme(profile: &Profile) -> String {
             text.push_str(&format!("\n    #:vrr '{}", vrr.name()));
         }
 
+        if display.required {
+            text.push_str("\n    #:required? #t");
+        }
+
         text.push(')');
     }
 
@@ -560,6 +566,7 @@ mod tests {
                         "vrr".to_owned(),
                         SchemeValue::Symbol("on-demand".to_owned()),
                     ),
+                    ("required?".to_owned(), SchemeValue::Bool(true)),
                 ])]),
             ),
         ]);
@@ -577,6 +584,7 @@ mod tests {
         assert_eq!(profile.displays[0].transform, Some(Transform::Rotate90));
         assert_eq!(profile.displays[0].position, Some((0, 1080)));
         assert_eq!(profile.displays[0].vrr, Some(Vrr::OnDemand));
+        assert!(profile.displays[0].required);
         assert_eq!(
             profile.displays[0].mode,
             Some(ModeChoice::Fixed(Mode::new(2560, 1440, 165_000)))

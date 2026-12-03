@@ -16,7 +16,7 @@
 #
 
 Name:           vindauga
-Version:        0.3.1
+Version:        0.4.0
 Release:        0
 Summary:        A display configuration studio for Wayland desktops
 License:        MIT
@@ -99,6 +99,13 @@ scripts/install.sh --prefix /usr --destdir %{buildroot} --no-build
 %{_datadir}/icons/hicolor/scalable/apps/org.jointhefreeworld.vindauga.svg
 
 %changelog
+* Thu Dec 03 2026 Josep Bigorra <jjbigorra@gmail.com> - 0.4.0
+- New upstream release: persisted and automatically recovered Apply
+  transactions with history, the no-GUI rescue and history commands,
+  topology-aware rollback, required profile outputs and preflight reports,
+  plus a headless GTK integration suite for Apply/Keep/Revert/close and
+  Identify.
+
 * Thu Dec 03 2026 Josep Bigorra <jjbigorra@gmail.com> - 0.3.1
 - New upstream release: wlr head/mode dispatch, fixed-mode re-enable, negative
   niri positions, Identify overlay repaint, and the rewritten README tour.

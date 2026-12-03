@@ -17,7 +17,7 @@ Usage:
 
 check       Verify that Cargo.toml, default.nix and guix.scm agree on VERSION.
 set-version Update every manifest to VERSION.
-verify      Run fmt, clippy and the test suite.
+verify      Run fmt, clippy, the test suite and the headless GTK suite.
 publish     Verify, create and push the tag, build a tarball/checksum, and
             create the GitHub release.
 USAGE
@@ -98,8 +98,12 @@ verify() {
   check_version "$version"
   command -v cargo >/dev/null 2>&1 || die "cargo is not installed"
   cargo fmt --all --check
-  cargo clippy --all-targets --locked -- -D warnings
+  cargo clippy --all-targets --all-features --locked -- -D warnings
   cargo test --locked
+  if ! command -v sway >/dev/null 2>&1 || ! command -v swaymsg >/dev/null 2>&1; then
+    die "the headless GTK suite needs sway and swaymsg; see scripts/ui-headless-test.sh"
+  fi
+  scripts/ui-headless-test.sh
 }
 
 publish() {

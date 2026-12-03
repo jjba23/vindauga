@@ -30,7 +30,8 @@
     #:scale 1
     #:transform 'normal         ; 90, 180, 270, flipped, flipped-90, ...
     #:position '(0 . 0)         ; the origin display
-    #:vrr 'off)                 ; off, on or on-demand
+    #:vrr 'off                  ; off, on or on-demand
+    #:required? #t)             ; refuse the profile when the dock is absent
    (output "eDP-1"
     #:enabled? #f))
 

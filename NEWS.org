@@ -2,6 +2,82 @@
 #+author: Josep Bigorra
 #+language: en
 
+* 0.4.0 — 2026-12-03
+
+** Features
+- Apply is now a persisted transaction.  The arrangement from before the Apply
+  and the one being applied are written to =transaction.json= before the
+  compositor is touched; Keep and Revert mark the decision before acting.  If
+  the window or the process disappears, the next window start restores the
+  previous arrangement.  An interrupted Keep is completed instead, so a
+  decision already made is not undone.
+- =vindauga rescue= recovers that transaction without opening a window.  It can
+  finish an interrupted Keep, restore the recorded arrangement, or only report
+  what it would do with =--dry-run=, and it works before any Wayland socket is
+  opened when there is nothing to restore.  A transaction owned by a live
+  window is refused unless =--force= is given.  If a recorded display is no
+  longer connected, the heads that remain are restored and the missing ones are
+  named; an extra connected head is left alone rather than failing the rescue.
+- Settled transactions are appended to the bounded =history.json=, with their
+  outcome and both layout snapshots, and =vindauga history= prints the ledger.  A
+  transaction from an earlier session is archived rather than applied to a
+  different login's desk.  =vindauga save=, =apply= and =restore= complete an
+  interrupted Keep first and settle any other pending transaction as
+  superseded, so a later window start cannot undo an explicit command.  A
+  command-line =apply= writes its own transaction and
+  records a successful command as kept; a command-line =restore= records it as
+  applied, and a failed fallback leaves the transaction for the next start.
+- =vindauga rescue --discard= abandons a transaction that cannot be restored
+  (for example, every recorded display is gone) without touching the displays or
+  the saved layout.  It also clears an unreadable transaction, which otherwise
+  blocks rescue while leaving `transaction.json` in place.
+- An interrupted Keep is completed before =vindauga save= writes the newer
+  arrangement and before =vindauga restore= reads the saved layout, so the
+  command cannot persist the wrong snapshot.  Revert, rescue and profile rollback
+  now apply only the recorded displays that are still connected, which fixes the
+  niri path when a dock has disappeared.  A compositor restart inside the same
+  login still gets the automatic rollback; only a different login session is
+  archived.
+- A transaction records the owning process's pid, start time and boot id, so a
+  reused pid (or one from an earlier boot) is not mistaken for a live window,
+  and a running window is not forgotten when the compositor marker changes.
+- Profiles can mark an output =#:required? #t=.  A missing required display
+  blocks the profile instead of letting =#:disable-others? #t= turn off the
+  rest of the desk.  Rules remain optional by default, so a dock profile can
+  still be applied with some of its displays absent and report them.
+- Every profile apply now has a preflight: the window shows the per-display
+  changes in a confirmation dialog, and =vindauga apply= prints the same plan
+  before applying.  =--dry-run= stops after it.
+- A profile apply snapshots the desk first and rolls back if the compositor
+  fails partway through or a required display disappears during the apply.  The
+  banner or command output says whether the previous arrangement was restored.
+
+** Fixes
+- =vindauga restore --if-present= waits up to ten seconds for the displays a
+  saved layout turned on, so a dock that enumerates after the graphical session
+  is up is restored instead of missed.  If only some arrive, those are restored
+  and the missing connectors are reported.  If none arrive, the connected
+  displays are arranged at their preferred modes in one row, and the command
+  exits non-zero instead of reporting a restore that did not happen.
+- =restore= no longer rewrites =layout.json=.  A complete restore used to save
+  the applied layout again, which folded a transient extra display into the
+  next login's expectations; the saved file now stays exactly what was kept.
+  =restore PROFILE= and a =#:default-profile= restore follow the same rule;
+  =apply PROFILE= still records the arrangement it applied.
+- =restore --if-present= still succeeds quietly when nothing has been saved, but
+  a saved layout that cannot be read is now an error rather than a quiet
+  success.
+
+** Tests
+- A headless GTK integration suite, run by =scripts/ui-headless-test.sh=, starts
+  an isolated Sway with two virtual outputs and drives the real Apply, Keep,
+  Revert and close paths.  It checks the persisted transaction, the saved
+  layout and the next-start recovery, then verifies Identify's layer surfaces
+  take no keyboard mode and that Escape closes only the fullscreen fallback.
+- =tests/autostart.rs= now proves the login restore is a true no-op before the
+  first saved layout: it exits successfully, writes no layout, transaction or
+  history, and leaves the state directory empty.
+
 * 0.3.1 — 2026-12-03
 
 A maintenance release for displays that come back, and a README that shows the

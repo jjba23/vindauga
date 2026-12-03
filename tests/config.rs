@@ -46,7 +46,8 @@ fn main() {
     #:scale 1.25
     #:transform '90
     #:position '(0 . 0)
-    #:vrr 'on-demand)
+    #:vrr 'on-demand
+    #:required? #t)
    (output "eDP-1" #:enabled? #f))
 
   (profile "travel"
@@ -76,6 +77,7 @@ fn main() {
     assert_eq!(first.transform, Some(Transform::Rotate90));
     assert_eq!(first.position, Some((0, 0)));
     assert_eq!(first.vrr, Some(Vrr::OnDemand));
+    assert!(first.required);
     assert_eq!(
         first.mode,
         Some(ModeChoice::Fixed(vindauga::Mode::new(2560, 1440, 165_000)))
@@ -84,6 +86,7 @@ fn main() {
     let travel = settings.profile("travel").expect("the travel profile");
 
     assert_eq!(travel.displays[0].mode, Some(ModeChoice::Auto));
+    assert!(!travel.displays[0].required);
 
     // A profile copied out of the window is a profile the settings file can
     // read again; the round trip is the whole promise of "Copy as Scheme".

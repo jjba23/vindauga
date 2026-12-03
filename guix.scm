@@ -26,7 +26,7 @@
 (define-public vindauga
   (package
     (name "vindauga")
-    (version "0.3.1")
+    (version "0.4.0")
     (source
      (local-file %source-dir
                  #:recursive? #t

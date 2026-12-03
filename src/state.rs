@@ -5,7 +5,7 @@
 
 //! What survives a restart.
 //!
-//! Two small files under `$XDG_STATE_HOME/vindauga`:
+//! Small files under `$XDG_STATE_HOME/vindauga`:
 //!
 //! - `ui.json` holds the choices a person made *in the window* (theme, accent,
 //!   snapping, automatic apply, the screen-contents preview) and the window's
@@ -15,11 +15,19 @@
 //!   restore` can put a dock's two screens back at login.  A compositor forgets
 //!   a runtime change at logout; this is the file that remembers it.  Applying
 //!   does not write it until Keep, so a reverted layout is never restored.
+//! - `transaction.json` is the Apply that is still waiting for Keep or Revert.
+//!   It is written before the compositor is asked to change anything, so an
+//!   interrupted Apply can be rolled back by the next start or by `vindauga
+//!   rescue`.
+//! - `history.json` is the bounded record of settled Apply transactions.
 //!
-//! Neither is configuration: deleting either one is safe and returns the
-//! studio to its settings file and defaults.
+//! None is configuration: deleting any of them is safe and returns the studio
+//! to its settings file and defaults.  The exception is a pending transaction:
+//! deleting it discards the recovery record, though the displays themselves are
+//! unchanged.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -46,6 +54,14 @@ pub fn ui_path() -> PathBuf {
 
 pub fn layout_path() -> PathBuf {
     state_directory().join("layout.json")
+}
+
+pub fn transaction_path() -> PathBuf {
+    state_directory().join("transaction.json")
+}
+
+pub fn history_path() -> PathBuf {
+    state_directory().join("history.json")
 }
 
 /// The window's remembered choices.
@@ -147,14 +163,36 @@ pub struct SavedLayout {
 }
 
 impl SavedLayout {
+    /// The saved layout, when there is one that can be used.
+    ///
+    /// The window treats a broken file as "nothing remembered" so it always
+    /// opens; a command that is restoring at login calls [`SavedLayout::read`]
+    /// instead, because silence there would be a success report for a file it
+    /// could not restore.
     pub fn load() -> Option<Self> {
-        let saved: Self = serde_json::from_slice(&std::fs::read(layout_path()).ok()?).ok()?;
+        Self::read().ok().flatten()
+    }
+
+    /// Read the saved layout, distinguishing "nothing was saved" from "a file
+    /// exists but cannot be used".
+    pub fn read() -> Result<Option<Self>, String> {
+        Self::read_from(&layout_path())
+    }
+
+    pub fn read_from(path: &std::path::Path) -> Result<Option<Self>, String> {
+        let bytes = match std::fs::read(path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(format!("could not read {}: {error}", path.display())),
+        };
+        let saved: Self = serde_json::from_slice(&bytes)
+            .map_err(|error| format!("could not read {}: {error}", path.display()))?;
 
         if saved.layout.is_empty() {
-            None
-        } else {
-            Some(saved)
+            return Err(format!("{} names no display to restore", path.display()));
         }
+
+        Ok(Some(saved))
     }
 
     pub fn new(backend: &str, layout: Layout) -> Self {
@@ -166,11 +204,15 @@ impl SavedLayout {
     }
 
     pub fn save(&self) -> Result<(), String> {
-        write_json(&layout_path(), self)
+        self.save_at(&layout_path())
+    }
+
+    pub fn save_at(&self, path: &std::path::Path) -> Result<(), String> {
+        write_json(path, self)
     }
 }
 
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_secs())
@@ -179,7 +221,9 @@ fn now() -> u64 {
 
 /// Write JSON beside its destination and rename it into place, so a crash
 /// halfway through a save leaves the previous file rather than half of two.
-fn write_json<T: Serialize>(path: &std::path::Path, value: &T) -> Result<(), String> {
+pub(crate) fn write_json<T: Serialize>(path: &std::path::Path, value: &T) -> Result<(), String> {
+    static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
     let directory = path
         .parent()
         .ok_or_else(|| format!("{} has no directory", path.display()))?;
@@ -187,7 +231,14 @@ fn write_json<T: Serialize>(path: &std::path::Path, value: &T) -> Result<(), Str
     std::fs::create_dir_all(directory)
         .map_err(|error| format!("could not create {}: {error}", directory.display()))?;
 
-    let temporary = path.with_extension("json.tmp");
+    // A single *.json.tmp name lets a window Keep and a command-line save
+    // overwrite each other's partial file.  The pid and sequence make each
+    // writer's temporary file private; the rename is still atomic.
+    let temporary = path.with_extension(format!(
+        "json.{}.{}.tmp",
+        std::process::id(),
+        SEQUENCE.fetch_add(1, Ordering::Relaxed)
+    ));
     let bytes = serde_json::to_vec_pretty(value)
         .map_err(|error| format!("could not write {}: {error}", path.display()))?;
 
@@ -208,6 +259,8 @@ mod tests {
         assert!(state_directory().ends_with("vindauga"));
         assert!(ui_path().ends_with("ui.json"));
         assert!(layout_path().ends_with("layout.json"));
+        assert!(transaction_path().ends_with("transaction.json"));
+        assert!(history_path().ends_with("history.json"));
     }
 
     #[test]

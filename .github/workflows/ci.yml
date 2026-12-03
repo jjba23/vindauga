@@ -5,8 +5,8 @@
 
 # The suite needs GTK 4.16 and a Guile 3.0 development package, which the
 # Ubuntu runner does not ship; the rolling Arch image does, so the job runs
-# there.  Nothing here needs a display: the tests link GTK but never open a
-# window.
+# there.  The GTK flow test is headless: it starts its own Sway with virtual
+# outputs and never uses the runner's display.
 
 name: CI
 
@@ -31,7 +31,7 @@ jobs:
       - name: Install the toolchain
         run: |
           pacman -Syu --noconfirm --needed \
-            git rust pkgconf gtk4 gtk4-layer-shell guile wayland
+            git rust pkgconf gtk4 gtk4-layer-shell guile wayland sway
 
       - name: Check out
         uses: actions/checkout@v4
@@ -40,7 +40,21 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Lint
-        run: cargo clippy --all-targets --locked -- -D warnings
+        run: cargo clippy --all-targets --all-features --locked -- -D warnings
 
       - name: Test
         run: cargo test --locked
+
+      # Sway refuses to run as root.  The other checks run as root, then the
+      # headless GTK step switches to an unprivileged user with its own Cargo
+      # home so Sway can start its headless backend.
+      - name: Prepare headless user
+        run: |
+          useradd -m -u 1001 tester
+          chown -R tester:tester "$GITHUB_WORKSPACE"
+          install -d -o tester -g tester /tmp/cargo-home
+
+      - name: Headless GTK tests
+        run: |
+          su tester -c "cd '$GITHUB_WORKSPACE' && \
+            CARGO_HOME=/tmp/cargo-home scripts/ui-headless-test.sh"

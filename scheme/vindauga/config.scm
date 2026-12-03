@@ -37,9 +37,11 @@
 ;;
 ;; A profile is a named arrangement.  Only the displays it mentions are
 ;; touched; the others keep what they have unless `#:disable-others? #t` says a
-;; dock profile owns the whole desk.  `vindauga dump` prints the arrangement
-;; that is on screen as one of these forms, so a good layout can be captured
-;; and pasted back here.
+;; dock profile owns the whole desk.  A display rule is optional unless it says
+;; `#:required? #t`: applying a profile whose required dock is missing is
+;; refused, rather than letting an owning profile turn off the rest of the
+;; desk.  `vindauga dump` prints the arrangement that is on screen as one of
+;; these forms, so a good layout can be captured and pasted back here.
 
 (define-module (vindauga config)
   #:use-module (ice-9 format)
@@ -252,7 +254,8 @@
 
 ;; One display's rule inside a profile.  Every key is optional: a profile that
 ;; says only `#:enabled? #f` turns a laptop panel off and leaves its mode,
-;; scale and position exactly as they were.
+;; scale and position exactly as they were.  The rule is optional too, unless
+;; `#:required? #t` says the profile cannot be applied without that display.
 (define* (output connector
                   #:key
                   (enabled? %unset)
@@ -260,7 +263,8 @@
                   (scale %unset)
                   (transform %unset)
                   (position %unset)
-                  (vrr %unset))
+                  (vrr %unset)
+                  (required? %unset))
   (let ((name (%text "output" connector)))
     (append
      (list (cons 'connector name))
@@ -281,6 +285,9 @@
          '())
      (if (%given? vrr)
          (list (cons 'vrr (%vrr "output #:vrr" vrr)))
+         '())
+     (if (%given? required?)
+         (list (cons 'required? (%boolean "output #:required?" required?)))
          '()))))
 
 ;; A named arrangement.  Displays are written as `(output ...)' forms after the

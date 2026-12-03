@@ -28,20 +28,22 @@ use crate::ui::style::Palette;
 
 /// Show the number of every enabled output for `seconds`.
 pub fn show(application: &gtk::Application, outputs: &[Output], seconds: u32, _palette: &Palette) {
+    let _ = show_windows(application, outputs, seconds, layer_shell_supported());
+}
+
+/// Build the overlays and answer the windows that were created.
+fn show_windows(
+    application: &gtk::Application,
+    outputs: &[Output],
+    seconds: u32,
+    layer_shell: bool,
+) -> Vec<gtk::Window> {
     let Some(display) = gtk::gdk::Display::default() else {
-        return;
+        return Vec::new();
     };
     let monitors = display.monitors();
     let mut windows: Vec<gtk::Window> = Vec::new();
     let mut number = 0;
-    // `gtk4_layer_shell::is_supported()` is true on an X11 GDK display too;
-    // initializing layer-shell there logs an assertion and skips the fallback.
-    // Only a Wayland display can actually host these surfaces.
-    let layer_shell = gtk::gdk::Display::default()
-        .map(|display| display.type_().name() == "GdkWaylandDisplay")
-        .unwrap_or(false)
-        && gtk4_layer_shell::is_supported();
-
     for (index, output) in outputs.iter().enumerate() {
         if !output.enabled {
             continue;
@@ -86,7 +88,7 @@ pub fn show(application: &gtk::Application, outputs: &[Output], seconds: u32, _p
     }
 
     if windows.is_empty() {
-        return;
+        return windows;
     }
 
     let windows = Rc::new(windows);
@@ -123,6 +125,18 @@ pub fn show(application: &gtk::Application, outputs: &[Output], seconds: u32, _p
 
         glib::ControlFlow::Break
     });
+
+    windows.as_ref().clone()
+}
+
+/// `gtk4_layer_shell::is_supported()` is true on an X11 GDK display too;
+/// initializing layer-shell there logs an assertion and skips the fallback.
+/// Only a Wayland display can actually host these surfaces.
+fn layer_shell_supported() -> bool {
+    gtk::gdk::Display::default()
+        .map(|display| display.type_().name() == "GdkWaylandDisplay")
+        .unwrap_or(false)
+        && gtk4_layer_shell::is_supported()
 }
 
 fn monitor_for(
@@ -259,4 +273,26 @@ pub fn run(outputs: Vec<Output>, seconds: u32, theme: Theme, accent: String) -> 
         .unwrap_or_else(|| "vindauga".to_owned());
 
     application.run_with_args(&[program.as_str()])
+}
+
+/// GTK integration-test access to the overlay builder.  The feature is off in
+/// normal builds; it exists so the real layer-shell configuration and the
+/// fallback key controller can be inspected, not reimplemented in a mock.
+#[cfg(feature = "ui-tests")]
+pub mod test_support {
+    use super::*;
+
+    pub fn show(
+        application: &gtk::Application,
+        outputs: &[Output],
+        seconds: u32,
+        fallback: bool,
+    ) -> Vec<gtk::Window> {
+        show_windows(
+            application,
+            outputs,
+            seconds,
+            !fallback && layer_shell_supported(),
+        )
+    }
 }

@@ -307,11 +307,71 @@ fn a_failed_replacement_restores_the_previous_unit_and_reenables_it() {
 }
 
 #[test]
-fn restore_if_present_is_quiet_before_the_first_save() {
+fn restore_if_present_reports_an_unreadable_saved_layout() {
+    let sandbox = Sandbox::new("unreadable");
+    let layout = sandbox.state.join("vindauga/layout.json");
+
+    fs::create_dir_all(layout.parent().expect("layout directory"))
+        .expect("create layout directory");
+    fs::write(&layout, "{ not json").expect("write a broken layout");
+
+    let output = sandbox.run_without_systemd(&["restore", "--if-present"]);
+
+    assert!(
+        !output.status.success(),
+        "a layout that could not be read was reported as restored"
+    );
+    assert!(
+        stderr(&output).contains("could not read"),
+        "{}",
+        stderr(&output)
+    );
+}
+
+#[test]
+fn restore_if_present_reports_a_layout_that_names_no_display() {
+    let sandbox = Sandbox::new("empty-layout");
+    let layout = sandbox.state.join("vindauga/layout.json");
+
+    fs::create_dir_all(layout.parent().expect("layout directory"))
+        .expect("create layout directory");
+    fs::write(
+        &layout,
+        r#"{"backend":"wlr-output-management","saved_at":0,"layout":{"displays":{}}}"#,
+    )
+    .expect("write an empty layout");
+
+    let output = sandbox.run_without_systemd(&["restore", "--if-present"]);
+
+    assert!(
+        !output.status.success(),
+        "a layout with no display was reported as restored"
+    );
+    assert!(
+        stderr(&output).contains("names no display"),
+        "{}",
+        stderr(&output)
+    );
+}
+
+#[test]
+fn startup_restore_is_a_no_op_before_the_first_save() {
     let sandbox = Sandbox::new("fresh");
 
     let output = sandbox.run_without_systemd(&["restore", "--if-present"]);
 
     assert!(output.status.success(), "{}", stderr(&output));
     assert!(stdout(&output).contains("Nothing is saved"));
+    assert!(
+        stderr(&output).is_empty(),
+        "a fresh login should not report an error: {}",
+        stderr(&output)
+    );
+    assert!(
+        fs::read_dir(&sandbox.state)
+            .expect("read state directory")
+            .next()
+            .is_none(),
+        "a no-op startup restore must not create layout, transaction or history state"
+    );
 }

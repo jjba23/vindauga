@@ -5,7 +5,7 @@
 #+language: en
 #+options: toc:nil num:nil
 
-[[./badges/version-0.3.1.svg]] [[./badges/license-mit.svg]] [[./badges/rust-1.92+.svg]] [[./badges/gtk-4.16+.svg]] [[./badges/guile-3.0.svg]] [[./badges/guix-guix-scm.svg]] [[./badges/nix-default-nix.svg]] [[./badges/cargo-test.svg]]
+[[./badges/version-0.4.0.svg]] [[./badges/license-mit.svg]] [[./badges/rust-1.92+.svg]] [[./badges/gtk-4.16+.svg]] [[./badges/guile-3.0.svg]] [[./badges/guix-guix-scm.svg]] [[./badges/nix-default-nix.svg]] [[./badges/cargo-test.svg]]
 
 #+attr_html: :width 132
 [[file:assets/vindauga-logo.svg]]
@@ -62,7 +62,7 @@ The hardest part is choosing which screen gets the good spot.
 
 ** Project status
 
-vindauga is at *0.3.1*. The core studio, both backends, profiles, login
+vindauga is at *0.4.0*. The core studio, both backends, profiles, login
 restore and the packaging recipes are all in place. Bugs and rough edges are
 still possible — this is young software — so the Apply/Revert guard is there for
 a reason. The [[file:NEWS.org][release notes]] tell the story so far.
@@ -149,7 +149,7 @@ actually do. This is where vindauga stands today:
 | Turn a display off              | Yes — its settings are kept                                     |
 | Identify displays               | Yes — a large number and connector on every screen               |
 | Profiles                        | Named arrangements in Scheme, plus the last kept layout          |
-| Revert an unsafe change         | Yes — Keep/Revert countdown, 15 seconds by default               |
+| Revert an unsafe change         | Yes — Keep/Revert countdown, 15 seconds by default; an interrupted Apply is recovered by the next window or `vindauga rescue` |
 | Variable refresh rate           | Yes on niri and on wlr-output-management v4                      |
 | Mirroring                       | *No* — neither protocol has it; see [[*What the backends cannot do][the limitation below]] |
 | Colour profile, HDR, brightness | *No* — these are display or compositor features outside the two protocols; use the compositor's own tool |
@@ -206,14 +206,21 @@ configuration and the command line.
   command line, or a login script.
 - A profile touches only the displays it names. =#:disable-others? #t= makes it
   own the whole desk, which is what a dock profile wants.
-- Rules for displays that are not connected are reported, not treated as an
-  error: a dock profile is written for a dock that is not plugged in today.
+- Rules are optional by default: a dock profile can be written for a dock that
+  is not plugged in today, and its missing displays are reported. Mark the dock
+  =#:required? #t= and a missing display blocks the apply instead — especially
+  when the profile owns the desk and would otherwise turn off what is left.
+- Every profile apply starts with a preflight of the changes per display. The
+  window asks for confirmation; =vindauga apply= prints the same plan. If the
+  compositor fails partway through, the previous arrangement is put back and
+  the result says whether that rollback succeeded.
 - *Copy as Scheme* on a declared profile, and *Copy profile* for the arrangement
   on screen, put a valid form on the clipboard ready to paste into the file.
 - A kept arrangement is written to
   =$XDG_STATE_HOME/vindauga/layout.json=, so =vindauga restore= can put it back
   at login. An arrangement that is reverted, or one whose countdown is still
-  running when the window closes, is not written.
+  running when the window closes, is not written; its transaction is recovered
+  by the next window start or by =vindauga rescue=.
 
 ** Identify
 
@@ -229,6 +236,10 @@ configuration and the command line.
   *Keep* and *Revert*; nothing is written to =layout.json= before Keep.
 - If nobody presses Keep within the configured countdown (15 seconds by
   default), the previous arrangement is applied again.
+- The transaction is written to =transaction.json= before the compositor is
+  touched. If the window or the compositor goes away before Keep or Revert, the
+  next window start rolls the previous arrangement back. =vindauga rescue= does
+  the same from a terminal, without opening the window.
 - *Apply changes automatically* on the Options page applies 0.9 seconds after
   the last edit. The same Keep/Revert countdown runs, so the convenience does
   not remove the way back.
@@ -236,7 +247,16 @@ configuration and the command line.
   change the countdown without editing the file.
 - The last arrangement you kept lives in =layout.json=; =vindauga restore= puts
   it back without opening a window. Revert leaves the previous arrangement in
-  that file, and closing the window during the countdown does not replace it.
+  that file. Closing the window during the countdown leaves it untouched at
+  first; the next window start or =vindauga rescue= restores the previous
+  arrangement and records that outcome.
+- At login, =restore= waits up to ten seconds for the displays the saved layout
+  turned on: a dock often enumerates after the session is already up. If they
+  all arrive the saved arrangement is applied. If only some arrive, those are
+  restored and the missing connectors are reported. If none arrive, every
+  connected display that reports a usable mode is turned on at that mode in one
+  row, but the command exits non-zero rather than claim the saved arrangement
+  was restored.
 - The first *Keep* installs the login service as well, so a reboot lands on the
   same desk without a second setup step. *Options → Startup* shows whether it
   is on and turns it off again; once you have made that choice, later Keeps do
@@ -366,10 +386,10 @@ Ubuntu 24.04 predates =libgtk4-layer-shell-dev=; use Ubuntu 26.04 LTS or newer,
 where it is in =universe=, or build [[https://github.com/wmww/gtk4-layer-shell][gtk4-layer-shell]] first.
 
 ln -s packaging/debian debian
-dpkg-buildpackage -b -uc -us        # -> ../vindauga_0.3.1-1_amd64.deb
+dpkg-buildpackage -b -uc -us        # -> ../vindauga_0.4.0-1_amd64.deb
 rm debian
 
-sudo apt install ../vindauga_0.3.1-1_amd64.deb
+sudo apt install ../vindauga_0.4.0-1_amd64.deb
 #+end_src
 
 The crate needs Rust 1.92 (edition 2024), which is newer than the rustc in
@@ -388,8 +408,8 @@ own source directory, so make one from the tag:
 #+begin_src sh
 topdir=$(mktemp -d)
 mkdir -p "$topdir/SOURCES"
-git archive --format=tar.gz --prefix=vindauga-0.3.1/ \
-    -o "$topdir/SOURCES/vindauga-0.3.1.tar.gz" HEAD
+git archive --format=tar.gz --prefix=vindauga-0.4.0/ \
+    -o "$topdir/SOURCES/vindauga-0.4.0.tar.gz" HEAD
 rpmbuild -bb --define "_topdir $topdir" packaging/opensuse/vindauga.spec
 #+end_src
 
@@ -486,6 +506,9 @@ need, then press *Apply*. Nothing reaches the compositor before that.
    =layout.json= and becomes the one restore will use.
 4. If it does not, press *Revert* or wait for the countdown. The previous
    arrangement is put back.
+   If the window closes or the process stops before either choice, the
+   transaction is still on disk: the next window start restores the previous
+   arrangement, and =vindauga rescue= does the same from a terminal.
 5. Press *Identify* (the crosshair in the header) to put a large number on every
    enabled screen, so the name in the list matches the panel in front of you.
 
@@ -537,9 +560,11 @@ vindauga [options] [command]
 | =vindauga=             | open the window                                                 |
 | =vindauga list=        | print the outputs, their mode, scale, position and state        |
 | =vindauga dump=        | print the current arrangement as a =(profile …)= form           |
-| =vindauga apply NAME=  | apply a profile from settings; without a name, the default or the first declared |
+| =vindauga apply NAME=  | preflight, then apply a profile; without a name, the default or the first declared |
 | =vindauga save=        | save the arrangement on screen to =layout.json=                  |
-| =vindauga restore=     | apply a named profile, the default profile, or the saved layout |
+| =vindauga restore=     | apply a named profile, the default profile, or the saved layout; =--if-present= waits for its displays |
+| =vindauga rescue=      | undo an Apply that was not kept; =--dry-run= only reports it, =--discard= abandons it |
+| =vindauga history=     | show the settled Apply transactions and their outcomes          |
 | =vindauga autostart=   | show whether login restore is installed; =enable= or =disable= it |
 | =vindauga identify=    | number every enabled display                                    |
 | =vindauga profiles=    | list the declared profiles                                      |
@@ -549,11 +574,13 @@ vindauga [options] [command]
 |---------------------+-------------------------------------------------------------------|
 | =--config PATH=     | read another settings file                                        |
 | =--backend NAME=    | =niri= or =wlr=; detected by default                               |
-| =--json=            | machine-readable output for =list=, =dump=, =save=, =profiles=, =config= |
-| =--dry-run=, =-n=   | print what would be applied, without applying it                   |
+| =--json=            | machine-readable output for =list=, =dump=, =save=, =rescue=, =history=, =profiles=, =config= |
+| =--dry-run=, =-n=   | print what would be applied or restored, without changing anything |
 | =--name NAME=       | the name =dump= or =save= gives the layout (default =captured=)    |
 | =--profile NAME=    | the profile for =apply= or =restore=                               |
-| =--if-present=      | =restore= succeeds quietly when nothing has been saved             |
+| =--if-present=      | =restore= is quiet when nothing has been saved; it still waits for saved displays |
+| =--force=           | replace a transaction still owned by a running window             |
+| =--discard=         | =rescue= abandons the transaction (even unreadable) without changing displays |
 | =--print-config=    | the same as =vindauga config=                                      |
 | =-h=, =--help=      | the help page                                                      |
 | =-V=, =--version=   | the version                                                        |
@@ -563,10 +590,32 @@ for a command line that cannot be understood. A settings file that cannot be
 read is not an error for the window, which opens with the defaults and a banner;
 commands that need the file (=config=, =profiles=, =apply= and =restore=) fail
 with the Scheme error instead. =vindauga autostart status= is available even when
-no settings file exists. =vindauga apply= and =vindauga restore= are explicit:
-after applying, they record the layout for the next login, just as a window Keep
-does. The window's Apply waits for Keep; the command line is already a decision.
-The same material is in =man vindauga= once installed.
+no settings file exists. =vindauga apply= prints a preflight first and refuses a
+profile whose required display is missing; =--dry-run= stops after the
+preflight. It is explicit: after applying, it records the layout for the next
+login, just as a window Keep does. =vindauga restore= only reads that layout and
+never rewrites it, so a transient display cannot change what the next login
+expects. A named or default profile restore uses the same preflight,
+required-display refusal and rollback as =vindauga apply=; it still leaves
+=layout.json= alone. The window's Apply waits for Keep; the command line is already a
+decision. =vindauga rescue= is the no-window recovery path: it finishes an
+interrupted Keep, or restores the arrangement recorded before an Apply that was
+never kept. It reads =transaction.json= before opening a compositor, so the
+nothing-to-do case works from a terminal without a session; the arrangement it
+restores is written to =layout.json= and the outcome to =history.json=. If the
+display topology changed, it restores every recorded head that is still
+connected, leaves extra heads as they are, and names the recorded heads that are
+missing instead of failing the whole rescue. =vindauga history= prints the
+settled ledger. =vindauga apply= writes its own transaction around the profile
+apply, so a process killed in the middle can be recovered, and records a
+successful command as kept. =vindauga restore= records a successful restore as
+applied without rewriting =layout.json=; a fallback leaves the transaction for
+the next start. An interrupted Keep is completed before =save= writes or
+=restore= reads, so the chosen layout is not lost; any other pending transaction
+is settled as superseded before apply/restore start their own. =vindauga rescue
+--discard= abandons a transaction that cannot be restored, including an
+unreadable one, without touching the displays. The same material is in =man
+vindauga= once installed.
 
 * Configuration
 
@@ -603,7 +652,8 @@ so a profile can be built with ordinary Scheme as well as the helpers below.
     #:scale 1
     #:transform 'normal         ; 90, 180, 270, flipped, flipped-90, ...
     #:position '(0 . 0)         ; the origin display
-    #:vrr 'off)                 ; off, on or on-demand
+    #:vrr 'off                  ; off, on or on-demand
+    #:required? #t)             ; refuse the profile when the dock is absent
    (output "eDP-1"
     #:enabled? #f))
 
@@ -637,8 +687,12 @@ palette would hide the typo.
 ** Outputs and profiles
 
 =(output "CONNECTOR" …)= describes one display's rule. Every key is optional; an
-absent key leaves that part of the display alone. A profile applies its rules
-over the current arrangement, so:
+absent key leaves that part of the display alone. A rule is optional too: if
+its display is not connected it is reported and the rest of the profile can
+still apply. =#:required? #t= changes that. A missing required display blocks
+the profile before anything is sent to the compositor, which is what keeps an
+owning profile (=#:disable-others? #t=) from turning off the desk it cannot
+restore. A profile applies its rules over the current arrangement, so:
 
 #+begin_src scheme
 (profile "laptop"
@@ -661,6 +715,17 @@ A display rule can also be written as an alist with =#:displays (list …)=, but
 the positional =(output …)= forms above are the readable way and the one the
 window copies.
 
+Before applying, a profile is resolved into a preflight: every display that
+would turn on or off, change mode, scale, rotation, position or VRR, plus any
+required or optional displays that are missing. The window shows that list in a
+confirmation dialog; =vindauga apply= prints it, and =vindauga apply --dry-run=
+stops there. A compositor failure is handled as a transaction: the desk is
+snapshotted first, and vindauga attempts to re-apply it if the apply fails or a
+required display disappears mid-apply. The message says whether the previous
+arrangement was restored, including when the rollback itself failed. If the
+connected displays or their settings change while the confirmation is open,
+the apply is refused; open it again to review the new plan.
+
 The *Profiles* page applies a profile, copies a declared profile back as Scheme,
 or captures the arrangement on screen under a new name. The arrangement is made
 of logical positions: the display at (0, 0) is what the interface calls the
@@ -675,8 +740,12 @@ whether login restore has been offered — are written to
 =$XDG_STATE_HOME/vindauga/ui.json=
 (=~/.local/state/vindauga/ui.json=) and win over the file afterwards, because
 they are the more recent instruction. The last kept arrangement is written to
-=layout.json= beside it. Neither file is configuration: deleting either returns
-the studio to its settings file and its defaults.
+=layout.json= beside it. =transaction.json= holds the Apply still waiting for
+Keep or Revert, and =history.json= is the bounded record (the most recent 20)
+of transactions that were settled. None is configuration: deleting any of them
+returns the studio to its settings file and its defaults. Deleting a pending
+=transaction.json= only discards the recovery record; it does not undo displays
+that are already changed. =vindauga history= reads =history.json=.
 
 ** Environment
 
@@ -684,20 +753,30 @@ the studio to its settings file and its defaults.
 |------------------------+----------------------------------------------------------------|
 | =VINDAUGA_SCHEME_DIR=  | the directory holding =(vindauga config)=, when it is not beside the executable's prefix |
 | =XDG_CONFIG_HOME=      | the base for =settings.scm=                                     |
-| =XDG_STATE_HOME=       | the base for =ui.json= and =layout.json=                        |
+| =XDG_STATE_HOME=       | the base for =ui.json=, =layout.json=, =transaction.json= and =history.json= |
 
 * How Apply keeps you safe
 
 1. The backend validates the layout: at least one display stays on and no two
    enabled displays overlap. A layout that fails is refused before anything is
    sent.
-2. Apply hands the layout to the backend. The arrangement that was there is
-   kept in memory.
+2. Apply writes =transaction.json= first, holding both the arrangement that was
+   there and the one being applied. Then it hands the layout to the backend.
 3. The banner offers *Keep* and *Revert* with a countdown. Nothing is written
    to =layout.json= yet: a layout nobody keeps must not become the next login.
 4. *Keep* writes the new arrangement and stops the countdown. If the countdown
    reaches zero, Revert re-applies the previous arrangement and writes that one.
-   Closing the window before either choice leaves =layout.json= untouched.
+   Closing the window before either choice leaves =layout.json= untouched;
+   the next window start, or =vindauga rescue=, restores the arrangement from
+   before the Apply. A transaction already marked as Keep is completed instead.
+   Each settled transaction is appended to =history.json=. If a display from
+   the recorded arrangement is no longer connected, the heads that are still
+   there are restored and the missing ones are named; an extra connected head
+   is left as it is. An explicit =save=, =apply= or =restore= completes an
+   interrupted Keep first, then settles any other pending transaction as
+   superseded, so the command line cannot be undone by the next window start. A
+   successful command-line apply records its own kept
+   transaction; a successful restore records it as applied.
 
 Open the Options page to change the countdown; =#:confirm-seconds 0= skips the
 countdown and keeps a layout immediately.
@@ -727,8 +806,18 @@ without changing anything.
 =vindauga restore= with no name prefers =#:default-profile= when the file sets
 one, and otherwise applies the arrangement in =layout.json=. Use
 =vindauga restore --dry-run= first; it prints the layout and changes nothing.
-=restore --if-present= exits successfully and leaves the displays alone when
-nothing has been saved, which is what the login service runs on a fresh account.
+A login restore (=--if-present=, the form the service runs) waits up to ten
+seconds for the displays the saved layout turned on, so a dock that enumerates
+late is still restored rather than missed. A restore never rewrites
+=layout.json=, so a partial one or a transient extra display cannot change what
+the next login expects. When no saved display is connected, restore applies a
+safe preferred layout and exits non-zero: the desk is usable, but nothing was
+restored. A =#:default-profile= is applied exactly as declared, with the same
+preflight, required-display refusal and rollback as =vindauga apply=; the wait
+and fallback above concern =layout.json=. =restore --if-present= exits successfully
+and leaves the displays alone when nothing has been saved, which is what the
+login service runs on a fresh account; a saved file that cannot be read, or one
+that names no display, is an error rather than a quiet success.
 
 If the session already has its own startup mechanism, the equivalent is:
 
@@ -905,16 +994,32 @@ The standard checks are the same ones CI runs:
 
 #+begin_src sh
 cargo fmt --all -- --check
-cargo clippy --all-targets --locked -- -D warnings
+cargo clippy --all-targets --all-features --locked -- -D warnings
 cargo test --locked
+nix shell nixpkgs#sway -c scripts/ui-headless-test.sh
 #+end_src
 
-The test suite has three parts: the Rust unit tests, =tests/layout.rs= for the
-arrangement arithmetic (snapping, settling, fitting), and =tests/config.rs=,
-which starts libguile, evaluates a real settings file, and checks the round trip
-from a profile to Scheme and back. Both integration binaries have their own
-=main=: the settings test needs Guile on the thread that initialized it, and the
-layout test runs its scenarios in sequence.
+The test suite has several parts: the Rust unit tests, =tests/layout.rs= for the
+arrangement arithmetic (snapping, settling, fitting), =tests/config.rs=, which
+starts libguile, evaluates a real settings file, and checks the round trip from
+a profile to Scheme and back, and =tests/rescue.rs= for the no-GUI recovery and
+history commands. The Guile and layout binaries have their own =main=: the
+settings test needs Guile on the thread that initialized it, and the layout test
+runs its scenarios in sequence.
+
+The GTK flow has a headless integration suite behind the =ui-tests= feature.
+The runner starts a private Sway with two virtual outputs and uses the real
+window widgets: Apply, Keep, Revert and closing the window before a decision,
+including the persisted transaction and the next-login recovery. It also checks
+that Identify's layer surfaces take no keyboard mode, and that Escape closes
+the fullscreen fallback and leaves a layer surface alone:
+
+#+begin_src sh
+nix shell nixpkgs#sway -c scripts/ui-headless-test.sh
+#+end_src
+
+The runner uses its own =XDG_RUNTIME_DIR=, =XDG_CONFIG_HOME= and
+=XDG_STATE_HOME=, and stops only the Sway it started.
 
 The wlr backend has a live check that starts an isolated headless Sway, creates
 a second output, and applies move, scale, disable, fixed-mode re-enable and an

@@ -19,8 +19,11 @@ use gtk::glib;
 use vindauga::backend::{self, Backend, Kind};
 use vindauga::editor::Editor;
 use vindauga::model::{Layout, Mode, Output};
+use vindauga::profile;
+use vindauga::restore::{self, Outcome, Wait};
 use vindauga::settings::{self, Config};
-use vindauga::state::{SavedLayout, UiState, layout_path};
+use vindauga::state::{SavedLayout, UiState, layout_path, transaction_path};
+use vindauga::transaction::{self, Phase, TransactionStore};
 use vindauga::ui;
 use vindauga::{Settings, VERSION};
 
@@ -34,6 +37,8 @@ Usage:
   vindauga apply [PROFILE]           apply a profile from settings.scm
   vindauga save                      save the arrangement on screen
   vindauga restore [PROFILE]         restore a saved arrangement or profile
+  vindauga rescue                    undo an apply that was not kept
+  vindauga history                   show settled apply transactions
   vindauga autostart [ACTION]        restore at login: status, enable or disable
   vindauga identify                  put a number on every display
   vindauga profiles                  list the profiles in settings.scm
@@ -46,7 +51,9 @@ Options:
   --dry-run, -n         print what would be applied, without applying it
   --name NAME           the name for dump or save (default: captured)
   --profile NAME        the profile for apply or restore
-  --if-present          restore succeeds quietly when nothing is saved
+  --if-present          restore waits for saved displays; quiet when nothing is saved
+  --force               act on a transaction whose window process is still running
+  --discard             rescue throws the transaction away without changing displays
   --print-config        the same as `vindauga config`
   -h, --help            this page
   -V, --version         the version
@@ -61,6 +68,8 @@ Examples:
   vindauga dump                     print the arrangement as a profile form
   vindauga apply desk                put the desk profile back
   vindauga restore                  what the last Keep saved, at login
+  vindauga rescue                   undo an apply left waiting for Keep or Revert
+  vindauga history                  see what happened to earlier apply transactions
   vindauga identify                 find out which screen is DP-1
 ";
 
@@ -71,6 +80,8 @@ enum Command {
     Dump,
     Apply,
     Restore,
+    Rescue,
+    History,
     Save,
     Identify,
     Profiles,
@@ -104,6 +115,8 @@ struct Options {
     json: bool,
     dry_run: bool,
     if_present: bool,
+    force: bool,
+    discard: bool,
     print_config: bool,
     name: Option<String>,
     profile: Option<String>,
@@ -164,7 +177,7 @@ fn run() -> Result<glib::ExitCode, String> {
                 .clone()
                 .unwrap_or_else(settings::default_config_path);
             let (settings, notice) = load_settings(&path);
-            let backend = match backend::open(options.backend) {
+            let mut backend = match backend::open(options.backend) {
                 Ok(backend) => backend,
                 Err(error) => {
                     // A session without a display protocol still gets a window
@@ -177,6 +190,25 @@ fn run() -> Result<glib::ExitCode, String> {
                     return Ok(ui::run_unavailable(message));
                 }
             };
+
+            let mut notice = notice.map(|text| ui::StartupNotice { text, error: true });
+
+            match transaction::recover_automatic(&mut *backend) {
+                Ok(Some(recovery)) => {
+                    notice = Some(startup_notice(notice, recovery.message, recovery.error));
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    notice = Some(startup_notice(
+                        notice,
+                        format!(
+                            "An unfinished apply transaction could not be read: {error}.  Run \
+                             “vindauga rescue” after fixing the state directory."
+                        ),
+                        true,
+                    ));
+                }
+            }
 
             Ok(ui::run(settings, backend, UiState::load(), path, notice))
         }
@@ -201,7 +233,13 @@ fn run() -> Result<glib::ExitCode, String> {
             let mut backend = open_backend(options.backend)?;
             let name = options.name.as_deref().unwrap_or("captured");
 
-            save(&mut *backend, name, options.dry_run, options.json)?;
+            save(
+                &mut *backend,
+                name,
+                options.dry_run,
+                options.json,
+                options.force,
+            )?;
 
             Ok(glib::ExitCode::SUCCESS)
         }
@@ -218,6 +256,8 @@ fn run() -> Result<glib::ExitCode, String> {
                 &mut *backend,
                 options.profile.as_deref(),
                 options.dry_run,
+                true,
+                options.force,
             )?;
 
             Ok(glib::ExitCode::SUCCESS)
@@ -231,11 +271,18 @@ fn run() -> Result<glib::ExitCode, String> {
 
             // A login service must not fail just because a fresh account has
             // nothing saved.  Check that before opening the compositor socket:
-            // on a slow login the socket may not be there yet either.
+            // on a slow login the socket may not be there yet either.  A file
+            // that exists but cannot be read is not "nothing saved": it is
+            // reported, because the session was not restored.
+            let pending_keep = TransactionStore::open()
+                .map(|store| store.phase() == Some(Phase::Keeping))
+                .unwrap_or(false);
+
             if options.if_present
                 && options.profile.is_none()
                 && settings.default_profile.is_none()
-                && SavedLayout::load().is_none()
+                && !pending_keep
+                && SavedLayout::read()?.is_none()
             {
                 println!(
                     "Nothing is saved at {} yet; leaving the displays as they are.",
@@ -253,7 +300,24 @@ fn run() -> Result<glib::ExitCode, String> {
                 options.profile.as_deref(),
                 options.dry_run,
                 options.if_present,
+                options.force,
             )?;
+
+            Ok(glib::ExitCode::SUCCESS)
+        }
+        Command::Rescue => {
+            rescue(
+                options.backend,
+                options.dry_run,
+                options.json,
+                options.force,
+                options.discard,
+            )?;
+
+            Ok(glib::ExitCode::SUCCESS)
+        }
+        Command::History => {
+            print_history(options.json)?;
 
             Ok(glib::ExitCode::SUCCESS)
         }
@@ -333,6 +397,8 @@ fn parse() -> Result<Options, String> {
         json: false,
         dry_run: false,
         if_present: false,
+        force: false,
+        discard: false,
         print_config: false,
         name: None,
         profile: None,
@@ -381,6 +447,8 @@ fn parse() -> Result<Options, String> {
             "--json" => options.json = true,
             "--dry-run" | "-n" => options.dry_run = true,
             "--if-present" => options.if_present = true,
+            "--force" => options.force = true,
+            "--discard" => options.discard = true,
             "--print-config" => options.print_config = true,
             "-h" | "--help" => set_command(&mut command, Command::Help)?,
             "-V" | "--version" => set_command(&mut command, Command::Version)?,
@@ -389,6 +457,8 @@ fn parse() -> Result<Options, String> {
             "dump" => set_command(&mut command, Command::Dump)?,
             "apply" => set_command(&mut command, Command::Apply)?,
             "restore" => set_command(&mut command, Command::Restore)?,
+            "rescue" => set_command(&mut command, Command::Rescue)?,
+            "history" => set_command(&mut command, Command::History)?,
             "save" => set_command(&mut command, Command::Save)?,
             "identify" | "id" => set_command(&mut command, Command::Identify)?,
             "profiles" => set_command(&mut command, Command::Profiles)?,
@@ -562,14 +632,16 @@ fn dump(backend: &mut dyn Backend, name: &str, json: bool) -> Result<(), String>
     Ok(())
 }
 
-fn save(backend: &mut dyn Backend, name: &str, dry: bool, json: bool) -> Result<(), String> {
+fn save(
+    backend: &mut dyn Backend,
+    name: &str,
+    dry: bool,
+    json: bool,
+    force: bool,
+) -> Result<(), String> {
     let kind = backend.kind();
     let outputs = backend.outputs().map_err(|error| error.to_string())?;
-    let mut layout = Layout::new();
-
-    for output in &outputs {
-        layout.insert(output.connector.clone(), output.state());
-    }
+    let layout = Layout::from_outputs(&outputs);
 
     if dry {
         print!("{}", settings::layout_as_profile(&layout, &outputs, name));
@@ -578,8 +650,23 @@ fn save(backend: &mut dyn Backend, name: &str, dry: bool, json: bool) -> Result<
     }
 
     let saved = SavedLayout::new(kind.name(), layout);
+    let mut transactions = TransactionStore::open()?;
+
+    ensure_no_live_owner(&transactions, force)?;
+
+    // An interrupted Keep has already been chosen.  Complete it before writing
+    // the newer arrangement this save is about.
+    if transactions.phase() == Some(Phase::Keeping) {
+        transactions.complete_keep("completed before vindauga save")?;
+    }
 
     saved.save()?;
+
+    // Saving is a decision.  A transaction still waiting for Keep or Revert
+    // must not undo it at the next window start.
+    if transactions.phase().is_some() {
+        transactions.settle(transaction::Outcome::Superseded, "vindauga save")?;
+    }
 
     if json {
         println!(
@@ -596,11 +683,202 @@ fn save(backend: &mut dyn Backend, name: &str, dry: bool, json: bool) -> Result<
     Ok(())
 }
 
+/// Undo an Apply that never reached Keep or Revert, without opening a window.
+///
+/// A transaction that was already marked as Keeping is completed rather than
+/// undone: the person had already made that decision before the process
+/// stopped.
+fn rescue(
+    preference: Option<Kind>,
+    dry: bool,
+    json: bool,
+    force: bool,
+    discard: bool,
+) -> Result<(), String> {
+    let mut transaction = match TransactionStore::open() {
+        Ok(transaction) => transaction,
+        Err(error) if discard => {
+            let path = transaction_path();
+
+            if !path.exists() {
+                return Err(error);
+            }
+
+            if !dry {
+                std::fs::remove_file(&path)
+                    .map_err(|remove| format!("could not discard {}: {remove}", path.display()))?;
+            }
+
+            if json {
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "pending": true,
+                        "action": if dry { "would-discard" } else { "discarded" },
+                        "unreadable": true,
+                        "path": path,
+                    })
+                );
+            } else if dry {
+                println!(
+                    "Would discard the unreadable transaction at {} without changing the \
+                     displays.",
+                    path.display()
+                );
+            } else {
+                println!(
+                    "Discarded the unreadable transaction at {}; the displays were left as they \
+                     are.",
+                    path.display()
+                );
+            }
+
+            return Ok(());
+        }
+        Err(error) => return Err(error),
+    };
+
+    if discard {
+        let report = transaction.discard(dry, force)?;
+
+        return print_rescue(report, json);
+    }
+
+    let needs_backend = transaction
+        .record()
+        .is_some_and(|record| record.phase != Phase::Keeping);
+    let recorded_backend = transaction
+        .record()
+        .and_then(|record| Kind::parse(&record.backend));
+    let mut backend = if needs_backend {
+        Some(open_backend(preference.or(recorded_backend))?)
+    } else {
+        None
+    };
+    let report = match backend.as_mut() {
+        Some(backend) => transaction.rescue(Some(&mut **backend), dry, force)?,
+        None => transaction.rescue(None, dry, force)?,
+    };
+
+    print_rescue(report, json)
+}
+
+fn print_rescue(report: Option<transaction::RescueReport>, json: bool) -> Result<(), String> {
+    let Some(report) = report else {
+        if json {
+            println!("{}", serde_json::json!({ "pending": false }));
+        } else {
+            println!("No unfinished apply transaction.");
+        }
+
+        return Ok(());
+    };
+    let dry = report.dry_run;
+    let action = report.action.key(dry);
+
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "pending": true,
+                "id": report.id,
+                "backend": report.backend,
+                "phase": report.phase.key(),
+                "action": action,
+                "dry_run": dry,
+                "started_at": report.started_at,
+                "layout": &report.layout,
+                "missing": &report.missing,
+            }))
+            .map_err(|error| format!("could not write JSON: {error}"))?
+        );
+
+        return Ok(());
+    }
+
+    if report.action == transaction::RescueAction::Discarded {
+        if dry {
+            println!(
+                "Would discard transaction {} without changing the displays.",
+                report.id
+            );
+        } else {
+            println!(
+                "Discarded transaction {}; the displays were left as they are.",
+                report.id
+            );
+        }
+
+        return Ok(());
+    }
+
+    match report.action {
+        transaction::RescueAction::Kept if dry => {
+            println!("Would finish the interrupted Keep and save this arrangement:");
+            print_layout(&report.layout);
+        }
+        transaction::RescueAction::Kept => {
+            println!(
+                "Finished the interrupted Keep; the arrangement is now saved for the next login."
+            );
+        }
+        transaction::RescueAction::Restored if dry => {
+            println!(
+                "Would restore the arrangement from before transaction {}:",
+                report.id
+            );
+            print_layout(&report.layout);
+            print_missing(&report.missing);
+        }
+        transaction::RescueAction::Restored => {
+            println!(
+                "Restored the arrangement from before transaction {}:",
+                report.id
+            );
+            print_layout(&report.layout);
+            print_missing(&report.missing);
+        }
+        transaction::RescueAction::Discarded => {
+            println!(
+                "Discarded transaction {}; the displays were left as they are.",
+                report.id
+            );
+        }
+    }
+
+    Ok(())
+}
+
+fn print_missing(missing: &[String]) {
+    if !missing.is_empty() {
+        println!("  Not connected, so not restored: {}.", missing.join(", "));
+    }
+}
+
+fn startup_notice(
+    existing: Option<ui::StartupNotice>,
+    message: String,
+    error: bool,
+) -> ui::StartupNotice {
+    match existing {
+        Some(existing) => ui::StartupNotice {
+            text: format!("{}\n{message}", existing.text),
+            error: existing.error || error,
+        },
+        None => ui::StartupNotice {
+            text: message,
+            error,
+        },
+    }
+}
+
 fn apply_profile(
     settings: &Settings,
     backend: &mut dyn Backend,
     requested: Option<&str>,
     dry: bool,
+    remember: bool,
+    force: bool,
 ) -> Result<(), String> {
     let name = requested
         .map(str::to_owned)
@@ -618,24 +896,79 @@ fn apply_profile(
         .profile(&name)
         .ok_or_else(|| format!("there is no profile called “{name}”"))?;
     let outputs = backend.outputs().map_err(|error| error.to_string())?;
-    let (layout, missing) = profile.resolve(&outputs);
+    let plan = profile::preflight(profile, &outputs);
 
-    if !missing.is_empty() {
-        eprintln!("vindauga: not connected: {}", missing.join(", "));
+    println!("Profile “{name}” preflight:");
+
+    for line in plan.report_lines() {
+        println!("  {line}");
+    }
+
+    if let Some(reason) = &plan.blocked {
+        return Err(format!("profile “{name}” was not applied: {reason}"));
     }
 
     if dry {
-        println!("Would apply profile “{name}”:");
-
-        print_layout(&layout);
+        println!("Would apply profile “{name}”.");
 
         return Ok(());
     }
 
-    backend
-        .apply(&layout)
-        .map_err(|error| format!("could not apply “{name}”: {error}"))?;
-    remember_layout(backend, &layout);
+    let action = if remember {
+        "vindauga apply"
+    } else {
+        "vindauga restore"
+    };
+    let mut transactions = TransactionStore::open()?;
+
+    supersede_pending(&mut transactions, action, force)?;
+    transactions.begin(
+        backend.kind().name(),
+        Layout::from_outputs(&outputs),
+        plan.layout.clone(),
+    )?;
+
+    match profile::apply_plan(backend, &plan) {
+        Ok(_) => {
+            transactions.mark_applied()?;
+
+            if remember {
+                // `apply` is a Keep: write the arrangement before settling, so
+                // a process that stops during the save can finish it next time.
+                transactions.mark_keeping()?;
+                transactions.complete_keep(action)?;
+            } else {
+                // `restore` only puts a known arrangement back; it must leave
+                // the saved file alone.
+                transactions.finish(transaction::Outcome::Applied, action)?;
+            }
+        }
+        Err(failure) => {
+            match &failure {
+                profile::ApplyFailure::Refused(_) => {
+                    transactions.finish(
+                        transaction::Outcome::Abandoned,
+                        "the profile was refused before the compositor was touched",
+                    )?;
+                }
+                profile::ApplyFailure::Failed {
+                    rollback: profile::Rollback::Restored,
+                    ..
+                } => {
+                    transactions.finish(
+                        transaction::Outcome::Reverted,
+                        "the profile failed and the previous arrangement was restored",
+                    )?;
+                }
+                // A failed or unverified rollback is exactly what rescue is
+                // for; keep the transaction so the next start can finish it.
+                profile::ApplyFailure::Failed { .. } => {}
+            }
+
+            return Err(format!("could not apply “{name}”: {}", failure.message()));
+        }
+    }
+
     println!("Applied profile “{name}”.");
 
     Ok(())
@@ -647,16 +980,32 @@ fn restore(
     requested: Option<&str>,
     dry: bool,
     if_present: bool,
+    force: bool,
 ) -> Result<(), String> {
     if let Some(name) = requested {
-        return apply_profile(settings, backend, Some(name), dry);
+        return apply_profile(settings, backend, Some(name), dry, false, force);
     }
 
     if let Some(name) = settings.default_profile.as_deref() {
-        return apply_profile(settings, backend, Some(name), dry);
+        return apply_profile(settings, backend, Some(name), dry, false, force);
     }
 
-    let saved = match SavedLayout::load() {
+    // An interrupted Keep has already been chosen and may be the layout this
+    // restore is about.  Complete it before reading layout.json.
+    let mut prepared = if dry {
+        None
+    } else {
+        let mut store = TransactionStore::open()?;
+
+        ensure_no_live_owner(&store, force)?;
+
+        if store.phase() == Some(Phase::Keeping) {
+            store.complete_keep("completed before vindauga restore")?;
+        }
+
+        Some(store)
+    };
+    let saved = match SavedLayout::read()? {
         Some(saved) => saved,
         None if if_present => {
             println!(
@@ -674,29 +1023,11 @@ fn restore(
             ));
         }
     };
-    let outputs = backend.outputs().map_err(|error| error.to_string())?;
-    let mut layout = Layout::new();
 
-    for output in &outputs {
-        if let Some(state) = saved.layout.get(&output.connector) {
-            layout.insert(output.connector.clone(), state.clone());
-        }
-    }
-
-    if layout.is_empty() {
-        if if_present {
-            println!(
-                "The arrangement saved at {} names no connected display; leaving the displays as they are.",
-                layout_path().display()
-            );
-
-            return Ok(());
-        }
-
-        return Err(format!(
-            "the arrangement saved at {} does not name any connected display",
-            layout_path().display()
-        ));
+    if let Some(store) = prepared.as_mut()
+        && store.phase().is_some()
+    {
+        store.settle(transaction::Outcome::Superseded, "vindauga restore")?;
     }
 
     let current = backend.kind().name();
@@ -708,37 +1039,147 @@ fn restore(
         );
     }
 
-    if dry {
-        println!(
-            "Would restore the arrangement saved at {}:",
-            layout_path().display()
-        );
+    // The wait belongs to the login path: a person running restore at a shell
+    // asked for it now, while a login service may start before a dock's heads
+    // enumerate.  `--if-present` is what the service always passes.
+    let wait = if if_present && !dry {
+        Some(Wait::default())
+    } else {
+        None
+    };
+    let before = if dry || saved.layout.is_empty() {
+        None
+    } else {
+        Some(backend.outputs().map_err(|error| error.to_string())?)
+    };
+    let mut transactions = match (prepared, before) {
+        (Some(mut store), Some(before)) if !before.is_empty() => {
+            store.begin(
+                backend.kind().name(),
+                Layout::from_outputs(&before),
+                saved.layout.clone(),
+            )?;
+            Some(store)
+        }
+        _ => None,
+    };
+    let outcome = restore::restore_saved(&saved.layout, backend, wait, dry)?;
+    let path = layout_path();
 
-        print_layout(&layout);
-
-        return Ok(());
+    // A Complete or Partial restore is a successful explicit decision.  A
+    // Fallback is not: leave the transaction so the next start can put the
+    // pre-restore arrangement back.
+    if !dry
+        && matches!(&outcome, Outcome::Complete { .. } | Outcome::Partial { .. })
+        && let Some(mut store) = transactions.take()
+    {
+        store.mark_applied()?;
+        store.finish(transaction::Outcome::Applied, "vindauga restore")?;
     }
 
-    backend
-        .apply(&layout)
-        .map_err(|error| format!("could not restore the arrangement: {error}"))?;
-    remember_layout(backend, &layout);
-    println!(
-        "Restored the arrangement saved at {}.",
-        layout_path().display()
-    );
+    match outcome {
+        Outcome::Complete { layout } => {
+            if dry {
+                println!("Would restore the arrangement saved at {}:", path.display());
+                print_layout(&layout);
+            } else {
+                // Restore reads layout.json; it must never rewrite the
+                // arrangement it was asked to restore.  Persisting the
+                // applied layout would fold a transient extra display into
+                // the next login's expectations.
+                println!("Restored the arrangement saved at {}.", path.display());
+            }
+
+            Ok(())
+        }
+        Outcome::Partial { layout, missing } => {
+            if dry {
+                println!(
+                    "Would restore the arrangement saved at {}, except {}:",
+                    path.display(),
+                    missing.join(", ")
+                );
+                print_layout(&layout);
+            } else {
+                println!(
+                    "Restored part of the arrangement saved at {}; not restored: {}.",
+                    path.display(),
+                    missing.join(", ")
+                );
+            }
+
+            Ok(())
+        }
+        Outcome::Fallback {
+            layout,
+            saved,
+            absent,
+        } => {
+            if dry {
+                println!(
+                    "Would arrange the connected displays at their preferred modes because {}:",
+                    if absent {
+                        "none of the saved displays is connected"
+                    } else {
+                        "the saved arrangement cannot be applied"
+                    }
+                );
+                print_layout(&layout);
+
+                return Ok(());
+            }
+
+            if absent {
+                Err(format!(
+                    "none of the displays saved at {} ({}) is connected; arranged the connected \
+                     displays at their preferred modes instead",
+                    path.display(),
+                    saved.join(", ")
+                ))
+            } else {
+                Err(format!(
+                    "the arrangement saved at {} cannot be applied to the connected displays; \
+                     arranged them at their preferred modes instead",
+                    path.display()
+                ))
+            }
+        }
+    }
+}
+
+/// An explicit command replaces a transaction that is still waiting.  A Keep
+/// that was already chosen is completed first; anything else is recorded as
+/// superseded so the next window does not undo the command.
+fn supersede_pending(
+    store: &mut TransactionStore,
+    detail: &str,
+    force: bool,
+) -> Result<(), String> {
+    ensure_no_live_owner(store, force)?;
+
+    let Some(phase) = store.phase() else {
+        return Ok(());
+    };
+
+    if phase == Phase::Keeping {
+        store.complete_keep(&format!("completed before {detail}"))?;
+    } else {
+        store.settle(transaction::Outcome::Superseded, detail)?;
+    }
 
     Ok(())
 }
 
-/// An Apply from the command line is the same kind of Apply as one from the
-/// window: it becomes the arrangement `restore` puts back at login.
-fn remember_layout(backend: &dyn Backend, layout: &Layout) {
-    let saved = SavedLayout::new(backend.kind().name(), layout.clone());
-
-    if let Err(error) = saved.save() {
-        eprintln!("vindauga: {error}");
+fn ensure_no_live_owner(store: &TransactionStore, force: bool) -> Result<(), String> {
+    if store.owned_by_live_window() && !force {
+        return Err(format!(
+            "the pending transaction is still owned by running vindauga (pid {}).  Close it \
+             first, or pass --force.",
+            store.owner_pid().unwrap_or(0)
+        ));
     }
+
+    Ok(())
 }
 
 fn print_autostart(status: &vindauga::autostart::Status, json: bool) {
@@ -846,6 +1287,7 @@ fn print_profiles(path: &Path, settings: &Settings, json: bool) {
                 serde_json::json!({
                     "name": profile.name,
                     "displays": profile.displays.len(),
+                    "required": profile.displays.iter().filter(|display| display.required).count(),
                     "disable_others": profile.disable_others,
                 })
             })
@@ -889,4 +1331,44 @@ fn print_profiles(path: &Path, settings: &Settings, json: bool) {
 
 fn yes_no(value: bool) -> &'static str {
     if value { "yes" } else { "no" }
+}
+
+fn print_history(json: bool) -> Result<(), String> {
+    let entries = transaction::history()?;
+
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({ "transactions": entries }))
+                .map_err(|error| format!("could not write JSON: {error}"))?
+        );
+
+        return Ok(());
+    }
+
+    if entries.is_empty() {
+        println!("No settled apply transactions.");
+
+        return Ok(());
+    }
+
+    println!("{:<20} {:<12} {:<28} DETAIL", "ENDED", "OUTCOME", "BACKEND");
+
+    for entry in entries.iter().rev() {
+        let when = glib::DateTime::from_unix_local(entry.ended_at as i64)
+            .ok()
+            .and_then(|time| time.format("%Y-%m-%d %H:%M").ok())
+            .map(|text| text.to_string())
+            .unwrap_or_else(|| entry.ended_at.to_string());
+
+        println!(
+            "{:<20} {:<12} {:<28} {}",
+            when,
+            entry.outcome.key(),
+            entry.backend,
+            entry.detail
+        );
+    }
+
+    Ok(())
 }

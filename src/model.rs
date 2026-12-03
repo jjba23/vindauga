@@ -535,6 +535,34 @@ impl Layout {
         Self::default()
     }
 
+    /// The arrangement the compositor is reporting now.  A layout only needs
+    /// each output's connector and state, so every caller can take the same
+    /// snapshot instead of rebuilding this loop.
+    pub fn from_outputs(outputs: &[Output]) -> Self {
+        let mut layout = Self::new();
+
+        for output in outputs {
+            layout.insert(output.connector.clone(), output.state());
+        }
+
+        layout
+    }
+
+    /// The part of this layout whose connectors are connected now.  A restore
+    /// sends only these entries to the compositor: niri rejects an output it
+    /// cannot find, while wlr simply ignores it.
+    pub fn present(&self, outputs: &[Output]) -> Self {
+        let mut layout = Self::new();
+
+        for output in outputs {
+            if let Some(state) = self.get(&output.connector) {
+                layout.insert(output.connector.clone(), state.clone());
+            }
+        }
+
+        layout
+    }
+
     pub fn insert(&mut self, connector: impl Into<String>, state: State) {
         self.displays.insert(connector.into(), state);
     }
@@ -567,6 +595,37 @@ impl Layout {
             .filter(|(_, state)| state.position == (0, 0))
             .map(|(connector, _)| connector.as_str())
     }
+}
+
+/// Whether two states put a display in the same place with the same mode,
+/// scale, transform and VRR setting.  The `preferred` flag is not part of the
+/// comparison: it describes how the mode was chosen, not what it is.
+pub fn same_state(left: &State, right: &State) -> bool {
+    left.enabled == right.enabled
+        && left.scale == right.scale
+        && left.transform == right.transform
+        && left.position == right.position
+        && left.vrr == right.vrr
+        && match (&left.mode, &right.mode) {
+            (Some(left), Some(right)) => {
+                left.width == right.width
+                    && left.height == right.height
+                    && left.refresh_mhz == right.refresh_mhz
+            }
+            (None, None) => true,
+            _ => false,
+        }
+}
+
+/// Whether two layouts describe exactly the same set of displays in the same
+/// states.
+pub fn same_arrangement(left: &Layout, right: &Layout) -> bool {
+    left.iter().count() == right.iter().count()
+        && left.iter().all(|(connector, state)| {
+            right
+                .get(connector)
+                .is_some_and(|current| same_state(state, current))
+        })
 }
 
 /// Print a number of hertz the way a person writes it: `60`, `59.999`.

@@ -11,4 +11,7 @@ pub mod style;
 
 mod window;
 
-pub use window::{run, run_unavailable};
+pub use window::{StartupNotice, run, run_unavailable};
+
+#[cfg(feature = "ui-tests")]
+pub use window::test_support;

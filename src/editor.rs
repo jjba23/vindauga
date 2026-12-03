@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 
 use crate::backend::Features;
 use crate::layout::{self, Guides, Screen};
-use crate::model::{Layout, Mode, Output, State, Transform, Vrr};
+use crate::model::{Layout, Mode, Output, State, Transform, Vrr, same_state};
 
 /// The scale factors the interface offers as buttons.  A custom value can still
 /// be typed; these are the ones a person reaches for.
@@ -408,7 +408,7 @@ impl Editor {
             && let Some(state) = self.state_mut(connector)
             && state.mode.is_none()
         {
-            state.mode = output.preferred_mode().cloned().or(recovered);
+            state.mode = output.resolve_mode(None).or(recovered);
         }
 
         let (width, height) = self
@@ -589,25 +589,6 @@ impl Editor {
     pub fn save_applied(&mut self, layout: Layout) {
         self.applied = Some(layout);
     }
-}
-
-/// Whether two states would put a display in the same place: the same mode by
-/// value, not by the `preferred` flag the compositor attaches to it.
-pub fn same_state(left: &State, right: &State) -> bool {
-    left.enabled == right.enabled
-        && left.scale == right.scale
-        && left.transform == right.transform
-        && left.position == right.position
-        && left.vrr == right.vrr
-        && match (&left.mode, &right.mode) {
-            (Some(left), Some(right)) => {
-                left.width == right.width
-                    && left.height == right.height
-                    && left.refresh_mhz == right.refresh_mhz
-            }
-            (None, None) => true,
-            _ => false,
-        }
 }
 
 #[cfg(test)]

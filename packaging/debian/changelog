@@ -1,3 +1,13 @@
+vindauga (0.4.0-1) unstable; urgency=medium
+
+  * New upstream release: persisted, automatically recovered Apply
+    transactions with a bounded history; the no-GUI rescue and history
+    commands; topology-aware rollback for Revert, rescue and profile apply;
+    required profile outputs and preflight reports; and a headless GTK
+    integration suite for Apply/Keep/Revert/close and Identify.
+
+ -- Josep Bigorra <jjbigorra@gmail.com>  Thu, 03 Dec 2026 18:46:42 +0100
+
 vindauga (0.3.1-1) unstable; urgency=medium
 
   * New upstream release: fix the wlr client's head and mode dispatch, let a

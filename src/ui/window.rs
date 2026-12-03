@@ -38,13 +38,22 @@ use crate::backend::{Backend, Kind};
 use crate::editor::{Editor, SCALE_PRESETS};
 use crate::model::{Layout, Mode, Transform, Vrr};
 use crate::preview;
+use crate::profile::{self, ApplyFailure, ProfilePlan, Rollback};
 use crate::settings::{self, profile_as_scheme};
 use crate::state::{SavedLayout, UiState};
+use crate::transaction::TransactionStore;
 
 /// A capture result tagged with the request it belongs to, so a late worker
 /// cannot draw over a newer view.
 type PreviewResult = (u64, Result<preview::CaptureBytes, String>);
 type PreviewReceiver = Receiver<PreviewResult>;
+
+/// A message for the first banner the window shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StartupNotice {
+    pub text: String,
+    pub error: bool,
+}
 
 const SWATCHES: [(&str, &str); 8] = [
     ("#ffffff", "swatch-white"),
@@ -129,6 +138,10 @@ impl Banner {
             source.remove();
         }
     }
+
+    fn counting_down(&self) -> bool {
+        self.source.borrow().is_some()
+    }
 }
 
 pub struct App {
@@ -158,10 +171,9 @@ pub struct App {
     auto_apply: Cell<bool>,
     auto_source: RefCell<Option<glib::SourceId>>,
     banner: Banner,
-    before: RefCell<Option<Layout>>,
-    pending: RefCell<Option<Layout>>,
+    transaction: RefCell<TransactionStore>,
     config_path: PathBuf,
-    startup_notice: RefCell<Option<String>>,
+    startup_notice: RefCell<Option<StartupNotice>>,
     swatches: RefCell<Vec<(String, gtk::Button)>>,
     accent_entry: RefCell<Option<gtk::Entry>>,
 }
@@ -172,7 +184,7 @@ pub fn run(
     backend: Box<dyn Backend>,
     ui: UiState,
     config_path: PathBuf,
-    notice: Option<String>,
+    notice: Option<StartupNotice>,
 ) -> glib::ExitCode {
     let application = gtk::Application::builder()
         .application_id(crate::APPLICATION_ID)
@@ -303,7 +315,7 @@ impl App {
         backend: Box<dyn Backend>,
         ui_state: UiState,
         config_path: PathBuf,
-        notice: Option<String>,
+        notice: Option<StartupNotice>,
     ) -> Rc<Self> {
         let settings = ui_state.apply(settings);
         let palette = style::palette(settings.theme, &settings.accent);
@@ -327,8 +339,14 @@ impl App {
             Err(error) => (
                 Vec::new(),
                 Some(match notice {
-                    Some(notice) => format!("{notice}\n{error}"),
-                    None => error.to_string(),
+                    Some(notice) => StartupNotice {
+                        text: format!("{}\n{error}", notice.text),
+                        error: true,
+                    },
+                    None => StartupNotice {
+                        text: error.to_string(),
+                        error: true,
+                    },
                 }),
             ),
         };
@@ -485,8 +503,7 @@ impl App {
             auto_apply: Cell::new(auto_apply),
             auto_source: RefCell::new(None),
             banner,
-            before: RefCell::new(None),
-            pending: RefCell::new(None),
+            transaction: RefCell::new(TransactionStore::empty()),
             config_path,
             startup_notice: RefCell::new(notice),
             swatches: RefCell::new(Vec::new()),
@@ -532,7 +549,16 @@ impl App {
         });
 
         if let Some(notice) = app.startup_notice.borrow_mut().take() {
-            app.set_banner(BannerKind::Error, &notice, false, false);
+            app.set_banner(
+                if notice.error {
+                    BannerKind::Error
+                } else {
+                    BannerKind::Info
+                },
+                &notice.text,
+                false,
+                false,
+            );
         }
 
         app.window.present();
@@ -1118,17 +1144,6 @@ impl App {
         crate::identify::show(&self.application, &outputs, seconds, &palette);
     }
 
-    fn current_layout(&self) -> Layout {
-        let mut layout = Layout::new();
-        let editor = self.editor.borrow();
-
-        for output in &editor.outputs {
-            layout.insert(output.connector.clone(), output.state());
-        }
-
-        layout
-    }
-
     fn refresh_now(self: &Rc<Self>) {
         let result = self.backend.borrow_mut().outputs();
 
@@ -1175,22 +1190,67 @@ impl App {
 
     fn apply(self: &Rc<Self>) {
         self.cancel_auto_apply();
+
+        let layout = self.editor.borrow().resolved_layout();
+        // Read the compositor immediately before writing the recovery record.
+        // The editor may have been sitting on an older report while a display
+        // was plugged in or removed.
+        let before = match self.backend.borrow_mut().outputs() {
+            Ok(outputs) => Layout::from_outputs(&outputs),
+            Err(error) => {
+                self.set_banner(
+                    BannerKind::Error,
+                    &format!(
+                        "Could not read the displays before applying: {error}.  Nothing was \
+                         changed."
+                    ),
+                    false,
+                    self.transaction.borrow().before().is_some(),
+                );
+
+                return;
+            }
+        };
+        let backend = self.backend.borrow().kind().name().to_owned();
+        let had_previous = self.transaction.borrow().before().is_some();
+
+        // The recovery record is written before the compositor is touched.
+        // If the state directory cannot be written, applying would leave no
+        // way back from a crash, so the apply is refused instead.
+        if let Err(error) = self
+            .transaction
+            .borrow_mut()
+            .begin(&backend, before, layout.clone())
+        {
+            self.banner.stop_timer();
+            self.set_banner(
+                BannerKind::Error,
+                &format!("Could not start a recoverable apply: {error}.  Nothing was changed."),
+                false,
+                had_previous,
+            );
+
+            return;
+        }
+
         // A second Apply starts a new transaction; the previous countdown is
         // stale and must not later revert the new attempt's saved layout.
         self.banner.stop_timer();
 
-        let layout = self.editor.borrow().resolved_layout();
-        let before = self.current_layout();
         let result = self.backend.borrow_mut().apply(&layout);
 
         match result {
-            Ok(()) => self.after_apply(layout, before, "Layout applied."),
+            Ok(()) => {
+                if let Err(error) = self.transaction.borrow_mut().mark_applied() {
+                    eprintln!("vindauga: could not update the apply transaction: {error}");
+                }
+
+                self.after_apply(layout, "Layout applied.");
+            }
             Err(error) => {
-                // A backend that changes one output at a time can fail after
-                // some of the layout is already on screen.  Revert needs the
-                // arrangement that was there, so it is kept even here.
-                *self.before.borrow_mut() = Some(before);
-                *self.pending.borrow_mut() = None;
+                // The transaction already holds the arrangement that was there
+                // before the attempt, so Revert still has a way back even when
+                // the compositor failed after changing some displays.
                 self.set_banner(
                     BannerKind::Error,
                     &format!(
@@ -1205,12 +1265,9 @@ impl App {
         }
     }
 
-    fn after_apply(self: &Rc<Self>, layout: Layout, before: Layout, message: &str) {
+    fn after_apply(self: &Rc<Self>, layout: Layout, message: &str) {
         self.reload_outputs();
-        self.adopt_applied(layout.clone());
-
-        *self.before.borrow_mut() = Some(before);
-        *self.pending.borrow_mut() = Some(layout);
+        self.adopt_applied(layout);
         self.sync_all();
 
         // Start the safety countdown before asking for a capture: the new
@@ -1514,18 +1571,13 @@ impl App {
     /// Make the accepted layout what the window shows.  It is not written to
     /// layout.json until Keep: a countdown that ends in Revert, or a window
     /// closed mid-countdown, must not become the next login's arrangement.
-    /// A profile Apply and a Revert both go through here, so the canvas, the
-    /// sheet and the Apply button cannot drift away from the compositor.
+    /// The transaction file is what lets the next start put the previous
+    /// arrangement back in the second case.  A profile Apply and a Revert both
+    /// go through here, so the canvas, the sheet and the Apply button cannot
+    /// drift away from the compositor.
     fn adopt_applied(&self, layout: Layout) {
         self.editor.borrow_mut().adopt(layout.clone());
         self.editor.borrow_mut().save_applied(layout);
-    }
-
-    /// Write a layout to layout.json, where `vindauga restore` reads it.
-    fn commit_layout(&self, layout: Layout) -> Result<(), String> {
-        let backend = self.backend.borrow().kind().name().to_owned();
-
-        SavedLayout::new(&backend, layout).save()
     }
 
     /// Keep is the consent that makes the arrangement the login layout.  It
@@ -1533,17 +1585,45 @@ impl App {
     /// countdown was still on screen.
     fn keep_applied(self: &Rc<Self>, message: &str) {
         self.cancel_auto_apply();
+
+        if self.transaction.borrow().pending().is_none() {
+            self.banner.stop_timer();
+            self.set_banner(
+                BannerKind::Error,
+                "There is no applied arrangement to keep.",
+                false,
+                false,
+            );
+
+            return;
+        }
+
+        // Mark the decision before writing the layout.  A crash from here on
+        // is completed as a Keep by the next window or by `vindauga rescue`,
+        // never mistaken for an abandoned apply that should be reverted.
+        if let Err(error) = self.transaction.borrow_mut().mark_keeping() {
+            self.banner.stop_timer();
+            self.set_banner(
+                BannerKind::Error,
+                &format!(
+                    "{message}  The Keep could not be recorded safely: {error}.  The \
+                     arrangement is still applied, not saved."
+                ),
+                false,
+                true,
+            );
+
+            return;
+        }
+
         self.banner.stop_timer();
         self.banner.revealer.set_reveal_child(false);
-        *self.before.borrow_mut() = None;
 
-        let layout = self
-            .pending
+        match self
+            .transaction
             .borrow_mut()
-            .take()
-            .unwrap_or_else(|| self.editor.borrow().layout());
-
-        match self.commit_layout(layout) {
+            .complete_keep("kept from the window")
+        {
             Ok(()) => {
                 let message = self.maybe_enable_login_restore(message);
 
@@ -1551,7 +1631,10 @@ impl App {
             }
             Err(error) => self.set_banner(
                 BannerKind::Error,
-                &format!("{message}  It could not be saved for the next login: {error}"),
+                &format!(
+                    "The Keep is recorded, but the arrangement could not be saved for the next \
+                     login: {error}.  Run “vindauga rescue” to finish saving it."
+                ),
                 false,
                 false,
             ),
@@ -1651,38 +1734,104 @@ impl App {
         self.cancel_auto_apply();
         self.banner.stop_timer();
 
-        let Some(layout) = self.before.borrow().clone() else {
+        if self.transaction.borrow().before().is_none() {
             self.banner.revealer.set_reveal_child(false);
 
             return;
+        }
+
+        let layout = self
+            .transaction
+            .borrow()
+            .before()
+            .cloned()
+            .expect("the transaction still holds the before arrangement");
+        let outputs = match self.backend.borrow_mut().outputs() {
+            Ok(outputs) => outputs,
+            Err(error) => {
+                self.set_banner(
+                    BannerKind::Error,
+                    &format!(
+                        "Could not read the displays before reverting: {error}.  Nothing was \
+                         changed."
+                    ),
+                    false,
+                    true,
+                );
+
+                return;
+            }
         };
-        let result = self.backend.borrow_mut().apply(&layout);
+        let present = layout.present(&outputs);
+
+        if present.is_empty() {
+            self.set_banner(
+                BannerKind::Error,
+                "None of the displays in the previous arrangement is connected; nothing was \
+                 changed.  Use “vindauga rescue --discard” to abandon the transaction.",
+                false,
+                true,
+            );
+
+            return;
+        }
+
+        let missing: Vec<String> = layout
+            .iter()
+            .filter(|(connector, _)| !outputs.iter().any(|output| &output.connector == *connector))
+            .map(|(connector, _)| connector.clone())
+            .collect();
+
+        // Mark the decision before touching the compositor.  If the process
+        // stops during the Revert, the next start repeats the same restore.
+        if let Err(error) = self.transaction.borrow_mut().mark_reverting() {
+            self.set_banner(
+                BannerKind::Error,
+                &format!(
+                    "Could not record the Revert safely: {error}.  The displays were not changed."
+                ),
+                false,
+                true,
+            );
+
+            return;
+        }
+
+        let result = self.backend.borrow_mut().apply(&present);
 
         match result {
             Ok(()) => {
-                *self.before.borrow_mut() = None;
-                *self.pending.borrow_mut() = None;
                 self.reload_outputs();
-                self.adopt_applied(layout.clone());
-                let saved = self.commit_layout(layout);
+                self.adopt_applied(present);
+
+                let saved = self
+                    .transaction
+                    .borrow_mut()
+                    .complete_revert("reverted from the window");
 
                 self.sync_all();
 
                 match saved {
-                    Ok(()) => self.set_banner(
-                        BannerKind::Success,
-                        "Reverted to the previous arrangement.",
-                        false,
-                        false,
-                    ),
+                    Ok(()) => {
+                        let message = if missing.is_empty() {
+                            "Reverted to the previous arrangement.".to_owned()
+                        } else {
+                            format!(
+                                "Reverted the connected displays; not connected: {}.",
+                                missing.join(", ")
+                            )
+                        };
+
+                        self.set_banner(BannerKind::Success, &message, false, false);
+                    }
                     Err(error) => self.set_banner(
                         BannerKind::Error,
                         &format!(
                             "Reverted to the previous arrangement, but could not save it for \
-                             the next login: {error}"
+                             the next login: {error}.  Run “vindauga rescue” to retry."
                         ),
                         false,
-                        false,
+                        true,
                     ),
                 }
             }
@@ -1693,14 +1842,38 @@ impl App {
                      arrangement; try again when the session has settled."
                 ),
                 false,
-                false,
+                true,
             ),
         }
     }
 
     fn apply_profile(self: &Rc<Self>, name: &str) {
-        let outputs = self.editor.borrow().outputs.clone();
-        let (layout, message) = {
+        // A profile is a transaction; a timer from an earlier edit must not
+        // apply the editor layout while the confirmation dialog is open.
+        self.cancel_auto_apply();
+
+        let reported = {
+            let mut backend = self.backend.borrow_mut();
+
+            backend.outputs()
+        };
+        let outputs = match reported {
+            Ok(outputs) => {
+                self.editor.borrow_mut().reload(outputs.clone());
+                self.sync_all();
+
+                outputs
+            }
+            Err(error) => {
+                self.profile_error(
+                    "Cannot read the displays",
+                    &format!("The profile was not applied: {error}"),
+                );
+
+                return;
+            }
+        };
+        let plan = {
             let settings = self.settings.borrow();
             let Some(profile) = settings.profile(name) else {
                 self.set_banner(
@@ -1712,41 +1885,196 @@ impl App {
 
                 return;
             };
-            let (layout, missing) = profile.resolve(&outputs);
-            let message = if missing.is_empty() {
-                format!("Profile “{name}” applied.")
-            } else {
-                format!(
-                    "Profile “{name}” applied; {} is not connected.",
-                    missing.join(", ")
-                )
-            };
 
-            (layout, message)
+            profile::preflight(profile, &outputs)
         };
 
-        // What the profile left alone is still part of the arrangement the
-        // compositor will have; the before-layout is what Revert needs.
-        let before = self.current_layout();
-        let result = self.backend.borrow_mut().apply(&layout);
+        if let Some(reason) = &plan.blocked {
+            self.profile_error(
+                &format!("Cannot apply profile “{name}”"),
+                &format!(
+                    "{reason}\n\nPreflight:\n{}\n\nNo changes were made.",
+                    plan.report_lines().join("\n")
+                ),
+            );
+
+            return;
+        }
+
+        let dialog = gtk::AlertDialog::builder()
+            .modal(true)
+            .message(format!("Apply profile “{name}”?"))
+            .detail(plan.report_lines().join("\n"))
+            .buttons(["Cancel", "Apply"])
+            .cancel_button(0)
+            .default_button(1)
+            .build();
+        let name = name.to_owned();
+        let weak = Rc::downgrade(self);
+
+        dialog.choose(
+            Some(&self.window),
+            None::<&gtk::gio::Cancellable>,
+            move |choice| {
+                if matches!(choice, Ok(1))
+                    && let Some(app) = weak.upgrade()
+                {
+                    app.commit_profile(&name, plan);
+                }
+            },
+        );
+    }
+
+    fn commit_profile(self: &Rc<Self>, name: &str, plan: ProfilePlan) {
+        // Keep the previous transaction so a refusal or a fully restored
+        // failure can put it back; a stale countdown still owns that undo.
+        let previous = self.transaction.borrow().record().cloned();
+        let backend = self.backend.borrow().kind().name().to_owned();
+
+        if let Err(error) =
+            self.transaction
+                .borrow_mut()
+                .begin(&backend, plan.before.clone(), plan.layout.clone())
+        {
+            self.profile_error(
+                &format!("Cannot apply profile “{name}”"),
+                &format!(
+                    "The profile was not applied: the recovery record could not be written: \
+                     {error}"
+                ),
+            );
+
+            return;
+        }
+
+        let result = {
+            let mut backend = self.backend.borrow_mut();
+
+            profile::apply_plan(&mut **backend, &plan)
+        };
 
         match result {
-            Ok(()) => self.after_apply(layout, before, &message),
-            Err(error) => {
-                *self.before.borrow_mut() = Some(before);
-                *self.pending.borrow_mut() = None;
-                self.set_banner(
-                    BannerKind::Error,
-                    &format!(
-                        "Could not apply “{name}”: {error}.  Revert puts the previous \
-                         arrangement back."
+            Ok(_) => {
+                if let Err(error) = self.transaction.borrow_mut().mark_applied() {
+                    eprintln!("vindauga: could not update the apply transaction: {error}");
+                }
+
+                // The new profile is a new transaction; a countdown left over
+                // from the arrangement it replaces must not revert it later.
+                self.banner.stop_timer();
+                self.cancel_auto_apply();
+
+                let message = if plan.missing_optional.is_empty() {
+                    format!("Profile “{name}” applied.")
+                } else {
+                    format!(
+                        "Profile “{name}” applied; optional, not connected: {}.",
+                        plan.missing_optional.join(", ")
+                    )
+                };
+
+                self.after_apply(plan.layout, &message);
+            }
+            Err(failure @ ApplyFailure::Refused(_)) => {
+                // Nothing reached the compositor, so a previous Keep/Revert
+                // countdown is still the only undo for what is on screen.
+                let restore = self.transaction.borrow_mut().restore(previous);
+                let detail = match restore {
+                    Ok(()) => format!("{}\n\nNo changes were made.", failure.message()),
+                    Err(error) => format!(
+                        "{}\n\nNo changes were made, but the previous recovery record could \
+                         not be restored: {error}",
+                        failure.message()
                     ),
-                    false,
-                    true,
-                );
-                self.banner.dismiss.set_visible(true);
+                };
+
+                self.profile_error(&format!("Cannot apply profile “{name}”"), &detail);
+            }
+            Err(failure @ ApplyFailure::Failed { .. }) => {
+                self.cancel_auto_apply();
+
+                match &failure {
+                    ApplyFailure::Failed {
+                        rollback: Rollback::Restored,
+                        before,
+                        ..
+                    } => {
+                        // The previous arrangement is back on screen.  If it
+                        // was still inside a Keep/Revert countdown, that
+                        // countdown is valid again and must not be removed by
+                        // a failed attempt to replace it.  Reloading keeps
+                        // edits the person had not applied yet.
+                        let had_countdown = self.banner.counting_down();
+                        let restored = self.transaction.borrow_mut().restore(previous);
+
+                        if !had_countdown {
+                            self.banner.stop_timer();
+                        }
+
+                        if let Err(error) = &restored {
+                            eprintln!(
+                                "vindauga: the previous recovery record could not be restored: \
+                                 {error}"
+                            );
+                        }
+
+                        self.reload_outputs();
+                        // The compositor is back on the restored arrangement;
+                        // record that baseline without replacing any edits
+                        // the person has not applied yet.
+                        self.editor.borrow_mut().save_applied(before.clone());
+                        self.sync_all();
+
+                        if had_countdown {
+                            self.profile_error(
+                                &format!("Profile “{name}” could not be applied"),
+                                &format!(
+                                    "{}.  The previous arrangement was restored, so the earlier \
+                                     Keep/Revert countdown is still running.",
+                                    failure.message()
+                                ),
+                            );
+                        } else {
+                            self.set_banner(
+                                BannerKind::Error,
+                                &format!("Profile “{name}”: {}.", failure.message()),
+                                false,
+                                false,
+                            );
+                        }
+                    }
+                    ApplyFailure::Failed { .. } => {
+                        // The new transaction remains the only undo: its
+                        // "before" arrangement is what the failed profile was
+                        // trying to replace.
+                        self.banner.stop_timer();
+                        self.set_banner(
+                            BannerKind::Error,
+                            &format!(
+                                "Profile “{name}”: {}.  Revert tries the previous \
+                                 arrangement again.",
+                                failure.message()
+                            ),
+                            false,
+                            true,
+                        );
+                        self.banner.dismiss.set_visible(true);
+                    }
+                    ApplyFailure::Refused(_) => unreachable!(),
+                }
             }
         }
+    }
+
+    fn profile_error(&self, message: &str, detail: &str) {
+        let dialog = gtk::AlertDialog::builder()
+            .modal(true)
+            .message(message)
+            .detail(detail)
+            .buttons(["Close"])
+            .build();
+
+        dialog.show(Some(&self.window));
     }
 
     fn persist(&self) {
@@ -2631,11 +2959,6 @@ impl App {
 
             (settings.profiles.clone(), outputs)
         };
-        let connected: Vec<&str> = outputs
-            .iter()
-            .map(|output| output.connector.as_str())
-            .collect();
-
         if profiles.is_empty() {
             self.profiles.append(&cards::empty(
                 "No profiles yet",
@@ -2646,12 +2969,7 @@ impl App {
         for profile in &profiles {
             let card = gtk::Box::new(gtk::Orientation::Vertical, 8);
             let heading = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-            let missing: Vec<&str> = profile
-                .displays
-                .iter()
-                .map(|display| display.connector.as_str())
-                .filter(|connector| !connected.contains(connector))
-                .collect();
+            let plan = profile::preflight(profile, &outputs);
 
             card.add_css_class("profile-card");
 
@@ -2661,13 +2979,25 @@ impl App {
                 heading.append(&chip("Owns the desk", false));
             }
 
-            if missing.is_empty() {
-                heading.append(&chip("Ready", true));
-            } else {
-                let chip = chip(&format!("{} not connected", missing.join(", ")), false);
+            if let Some(reason) = &plan.blocked {
+                let chip = chip("Blocked", false);
+
+                chip.add_css_class("off");
+                chip.set_tooltip_text(Some(reason));
+                heading.append(&chip);
+            } else if !plan.missing_optional.is_empty() {
+                let chip = chip(
+                    &format!(
+                        "{} optional, not connected",
+                        plan.missing_optional.join(", ")
+                    ),
+                    false,
+                );
 
                 chip.add_css_class("off");
                 heading.append(&chip);
+            } else {
+                heading.append(&chip("Ready", true));
             }
 
             card.append(&heading);
@@ -2676,6 +3006,10 @@ impl App {
 
             for display in &profile.displays {
                 let mut parts = vec![display.connector.clone()];
+
+                if display.required {
+                    parts.push("required".to_owned());
+                }
 
                 match &display.mode {
                     Some(crate::ModeChoice::Auto) => parts.push("auto".to_owned()),
@@ -3212,3 +3546,10 @@ fn scrollable(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
 
     scroll
 }
+
+/// Access to the real window for the headless GTK integration test.  It is
+/// feature-gated so the normal library API never exposes the window's private
+/// state.
+#[cfg(feature = "ui-tests")]
+#[path = "window/test_support.rs"]
+pub mod test_support;

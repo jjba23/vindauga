@@ -5,7 +5,7 @@
 
 [package]
 name = "vindauga"
-version = "0.3.1"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.92"
 license = "MIT"
@@ -17,6 +17,11 @@ readme = "README.org"
 keywords = ["wayland", "display", "monitor", "gtk4", "guile"]
 categories = ["command-line-utilities", "gui"]
 publish = false
+
+[features]
+# The headless GTK integration test needs `sway`/`swaymsg` and a Wayland
+# session.  It is opt-in so a normal `cargo test` never opens a window.
+ui-tests = []
 
 [lib]
 name = "vindauga"
@@ -57,3 +62,9 @@ harness = false
 name = "layout"
 path = "tests/layout.rs"
 harness = false
+
+[[test]]
+name = "ui"
+path = "tests/ui.rs"
+harness = false
+required-features = ["ui-tests"]
