@@ -34,7 +34,7 @@ makedepends=(
 
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 # The GitHub tag archive this release was published from.
-sha256sums=('0556586d93b2b004c8419e9e102a9446f7253d7739c421861e1f9c7256e519a0')
+sha256sums=('ee100ca9943420dfcc3acd2324f4d366b47e0c23a0c5886966528a46d2f15521')
 
 build() {
   cd "$srcdir/$pkgname-$pkgver"

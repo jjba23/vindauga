@@ -24,7 +24,7 @@ license="MIT"
 homepage="https://github.com/jjba23/vindauga"
 changelog="https://raw.githubusercontent.com/jjba23/vindauga/main/NEWS.org"
 distfiles="${homepage}/archive/refs/tags/v${version}.tar.gz"
-checksum=0556586d93b2b004c8419e9e102a9446f7253d7739c421861e1f9c7256e519a0
+checksum=ee100ca9943420dfcc3acd2324f4d366b47e0c23a0c5886966528a46d2f15521
 
 do_install() {
 	# scripts/install.sh stages the binary, the (vindauga config) settings
