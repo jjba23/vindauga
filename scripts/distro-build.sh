@@ -42,7 +42,7 @@ deps_void="base-devel git findutils util-linux xz pkg-config cairo-devel gtk4-de
 
 # The template's runtime dependencies, installed on Void so that a name its
 # `depends` gets wrong fails this run instead of a user's install.
-deps_void_runtime="cairo gtk4 gtk4-layer-shell guile hicolor-icon-theme"
+deps_void_runtime="cairo gtk4 gtk4-layer-shell guile hicolor-icon-theme wayland"
 
 # What the installed binary is asked: no display, no compositor, no settings
 # file.  Each prints and exits, so a package that installed but cannot find its

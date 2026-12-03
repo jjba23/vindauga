@@ -507,7 +507,13 @@ impl Canvas {
 
         let bounds = crate::layout::bounds(&screens).expect("screens are not empty");
         let base = Fit::compute(bounds, width, height, PADDING);
-        let fit = base.view(self.zoom.get(), self.pan.get(), width, height);
+        // A drag keeps the scale and offset it began with, both for input and
+        // for the picture.  Recomputing the fitted bounds as a display moves
+        // would otherwise make it lag or jump under the pointer.
+        let fit = match self.drag.borrow().as_ref() {
+            Some(drag) => drag.fit,
+            None => base.view(self.zoom.get(), self.pan.get(), width, height),
+        };
 
         self.fit.set(fit);
 

@@ -1003,6 +1003,13 @@ impl App {
     }
 
     fn set_banner(&self, kind: BannerKind, text: &str, keep: bool, revert: bool) {
+        // While Keep/Revert is counting down, that banner is the only undo
+        // path.  Background status (a failed preview, a partial capture) must
+        // not replace it and leave a layout applied with no way to keep it.
+        if self.banner.source.borrow().is_some() && !keep && !revert {
+            return;
+        }
+
         for class in ["info", "error", "success"] {
             self.banner.panel.remove_css_class(class);
         }
@@ -1325,6 +1332,7 @@ impl App {
         self.ui.borrow_mut().preview = Some(false);
         self.persist();
         self.set_preview_controls(false, preview::available());
+        eprintln!("vindauga: screen preview unavailable: {error}");
         self.set_banner(
             BannerKind::Error,
             &format!(

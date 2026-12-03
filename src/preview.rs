@@ -12,8 +12,9 @@
 //! without it the switch explains itself and the canvas keeps its wallpaper.
 //!
 //! Captures are stills, not a video stream.  They are taken on demand and kept
-//! in a temporary directory only until Cairo has read them, so nothing is
-//! written to the person's state directory and nothing leaves the machine.
+//! in a private temporary directory only until the worker has read the PNG
+//! bytes, so nothing is written to the person's state directory and nothing
+//! leaves the machine.
 
 use std::collections::HashMap;
 use std::io::{Cursor, Read};
@@ -73,7 +74,8 @@ pub fn available() -> bool {
     })
 }
 
-/// Capture every named output, and read each PNG into a Cairo surface.
+/// Capture every named output and return the PNG bytes a worker can carry to
+/// the GTK thread; [`decode`] turns them into Cairo surfaces there.
 ///
 /// One unreadable output does not discard the others: a compositor may report
 /// an output whose scanout cannot be copied, and the remaining displays are
