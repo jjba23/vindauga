@@ -85,7 +85,9 @@ publish() {
   mkdir -p dist
   tarball="dist/$(project)-${version}.tar.gz"
   git archive --format=tar.gz --prefix="$(project)-${version}/" -o "$tarball" HEAD
-  sha256sum "$tarball" >"${tarball}.sha256"
+  # The release asset is downloaded beside its checksum, so the checksum file
+  # must name the archive without the local dist/ directory.
+  (cd dist && sha256sum "$(basename "$tarball")") >"${tarball}.sha256"
   git tag -a "v${version}" -m "$(project) ${version}"
   git push origin "$(git branch --show-current)"
   git push origin "v${version}"
