@@ -16,7 +16,7 @@
 #
 
 Name:           vindauga
-Version:        0.3.0
+Version:        0.3.1
 Release:        0
 Summary:        A display configuration studio for Wayland desktops
 License:        MIT
@@ -99,6 +99,10 @@ scripts/install.sh --prefix /usr --destdir %{buildroot} --no-build
 %{_datadir}/icons/hicolor/scalable/apps/org.jointhefreeworld.vindauga.svg
 
 %changelog
+* Thu Dec 03 2026 Josep Bigorra <jjbigorra@gmail.com> - 0.3.1
+- New upstream release: wlr head/mode dispatch, fixed-mode re-enable, negative
+  niri positions, Identify overlay repaint, and the rewritten README tour.
+
 * Thu Dec 03 2026 Josep Bigorra <jjbigorra@gmail.com> - 0.3.0
 - New upstream release: zoomable and pannable arrangement canvas, painted
   display bezels, a calmer studio layout, and distro packaging beside Guix

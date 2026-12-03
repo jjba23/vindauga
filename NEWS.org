@@ -2,6 +2,36 @@
 #+author: Josep Bigorra
 #+language: en
 
+* 0.3.1 — 2026-12-03
+
+A maintenance release for displays that come back, and a README that shows the
+studio before asking anyone to build it.
+
+** Fixes
+- The wlr backend now registers its head and mode proxies with wayland-client's
+  child-dispatch table. Without it, a real compositor could panic on the first
+  output event even though the protocol tests passed.
+- A fixed mode can re-enable a disabled head whose compositor has dropped its
+  mode objects (Sway does); a mode the output does not offer is refused instead
+  of being silently replaced.
+- niri positions with a negative coordinate are passed after =--=, so a display
+  left of the origin can be applied.
+- The Identify overlay now paints the whole surface and only grabs Escape on the
+  fullscreen fallback; layer-shell surfaces keep their no-focus behavior.
+- A mode remembered from the saved layout is offered as a hint when a head comes
+  back without modes, without marking the editor dirty.
+
+** Documentation
+- README rewritten around a five-second introduction, an animated tour, verified
+  install paths, the command and settings reference, safety, contributing and
+  development.
+- The new demo GIF was captured in an isolated headless Sway session; the live
+  wlr harness is =scripts/wlr-headless-test.sh=.
+- Mirroring is documented as it actually stands: niri has no native output
+  mirroring, the wlr protocol has no mirror request, Wayfire's native
+  =mode = mirror= is outside vindauga's protocol, and =wl-mirror= is a fullscreen
+  client copy rather than a clone.
+
 * 0.3.0 — 2026-12-03
 
 wdisplays parity, a studio that is easier to look at, and packages for the

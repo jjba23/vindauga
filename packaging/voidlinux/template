@@ -12,7 +12,7 @@
 # `./xbps-src pkg vindauga`.  The checksum is the published GitHub tag archive;
 # `xgensum -i vindauga` refreshes it if the tag is ever re-cut.
 pkgname=vindauga
-version=0.3.0
+version=0.3.1
 revision=1
 build_style=cargo
 hostmakedepends="pkg-config"

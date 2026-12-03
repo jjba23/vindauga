@@ -5,7 +5,7 @@
 
 # Maintainer: Josep Bigorra <jjbigorra@gmail.com>
 pkgname=vindauga
-pkgver=0.3.0
+pkgver=0.3.1
 pkgrel=1
 pkgdesc="A display configuration studio for Wayland desktops, in Rust and GNU Guile Scheme"
 arch=('x86_64' 'aarch64')

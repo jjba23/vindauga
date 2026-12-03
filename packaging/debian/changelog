@@ -1,3 +1,12 @@
+vindauga (0.3.1-1) unstable; urgency=medium
+
+  * New upstream release: fix the wlr client's head and mode dispatch, let a
+    fixed mode re-enable a head with no advertised modes, pass negative niri
+    positions safely, repaint the Identify overlay, and ship the rewritten
+    README with its visual tour.
+
+ -- Josep Bigorra <jjbigorra@gmail.com>  Thu, 03 Dec 2026 15:00:09 +0100
+
 vindauga (0.3.0-1) unstable; urgency=medium
 
   * New upstream release: the arrangement canvas can be zoomed and panned,
