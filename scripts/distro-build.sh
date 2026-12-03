@@ -309,7 +309,7 @@ mkdir -p "srcpkgs/$PKG"
 cp "/work/packaging/voidlinux/template" "srcpkgs/$PKG/template"
 ./xbps-src pkg "$PKG"
 artifacts
-cp hostdir/binpkgs/*.xbps /out/
+cp hostdir/binpkgs/"$PKG"-*.xbps /out/
 xbps-install -y --repository="/cache/void-packages/hostdir/binpkgs" "$PKG"
 
 # The package has to carry what the recipe stages, which is a check no
