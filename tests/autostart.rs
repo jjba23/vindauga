@@ -40,6 +40,7 @@ impl Sandbox {
         let systemctl = fake_bin.join("systemctl");
         let script = format!(
             "#!{}\n\
+             if [ -n \"$FAKE_LOG\" ]; then printf '%s\\n' \"$*\" >> \"$FAKE_LOG\"; fi\n\
              case \"$*\" in\n\
                *show-environment*) exit 0 ;;\n\
                *is-enabled*) exit \"${{FAKE_IS_ENABLED:-0}}\" ;;\n\
@@ -252,6 +253,43 @@ fn a_failed_systemd_enable_keeps_the_working_xdg_entry() {
     assert!(
         sandbox.desktop().is_file(),
         "the working XDG entry was removed by a failed enable"
+    );
+}
+
+#[test]
+fn a_failed_replacement_restores_the_previous_unit_and_reenables_it() {
+    let sandbox = Sandbox::new("replacement");
+    let log = sandbox.root.join("systemctl.log");
+
+    fs::create_dir_all(sandbox.unit().parent().expect("unit directory"))
+        .expect("create unit directory");
+    fs::write(sandbox.unit(), "old unit\n").expect("write previous unit");
+
+    let failed = sandbox.run_with_env(
+        &sandbox.fake_bin,
+        &["autostart", "enable"],
+        &[
+            ("FAKE_ENABLE_STATUS", "1"),
+            ("FAKE_IS_ENABLED", "0"),
+            ("FAKE_LOG", log.to_str().expect("log path")),
+        ],
+    );
+
+    assert!(!failed.status.success(), "enable should have failed");
+    assert_eq!(
+        fs::read_to_string(sandbox.unit()).expect("read restored unit"),
+        "old unit\n"
+    );
+
+    let calls = fs::read_to_string(&log).expect("read systemctl log");
+    let enables = calls
+        .lines()
+        .filter(|line| line.contains("enable vindauga-restore.service"))
+        .count();
+
+    assert!(
+        enables >= 2,
+        "the old enabled state was not restored: {calls}"
     );
 }
 
