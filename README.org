@@ -5,12 +5,7 @@
 #+language: en
 #+options: toc:nil num:nil
 
-[[./badges/version-0.4.2.svg]] [[./badges/license-mit.svg]] [[./badges/rust-1.92+.svg]] [[./badges/gtk-4.16+.svg]] [[./badges/guile-3.0.svg]] [[./badges/guix-guix-scm.svg]] [[./badges/nix-default-nix.svg]] [[./badges/cargo-test.svg]]
-
-#+attr_html: :width 132
-[[file:assets/vindauga-logo.svg]]
-
-* vindauga: arrange your displays
+[[./badges/license-mit.svg]] [[./badges/rust-1.92+.svg]] [[./badges/gtk-4.16+.svg]] [[./badges/guile-3.0.svg]] [[./badges/guix-guix-scm.svg]] [[./badges/nix-default-nix.svg]] [[./badges/cargo-test.svg]]
 
 *vindauga* arranges, scales, rotates and mode-sets the displays of a Wayland
 session from one window, and writes the result through the compositor's own
@@ -18,13 +13,9 @@ protocol. Drag a screen where it belongs, choose its mode and rate, press
 *Apply*. If the result is wrong, press *Revert*; if you walk away, the countdown
 puts the previous arrangement back.
 
-It works on [[https://github.com/YaLTeR/niri][niri]] and on compositors that speak
-=wlr-output-management= — LabWC, Sway, River and Wayfire among them — and it
-evaluates its own Scheme settings with GNU Guile, so a display setup does not
-belong to one desktop shell's configuration format. The name is Old Norse:
-*vindauga*, "wind eye", the ancestor of the English word window.
-
-** See it in action
+It works on compositors that speak
+=wlr-output-management= — Niri, LabWC, Sway, River,Wayfire and more. It
+evaluates its own Scheme settings with GNU Guile.
 
 #+attr_html: :width 860 :alt A visual tour of vindauga: two displays on an arrangement canvas, an applied layout with Keep and Revert, the Profiles page, and the Identify overlay numbering a screen
 [[file:assets/vindauga-demo.gif]]
@@ -33,7 +24,6 @@ Arrange two displays, apply a scale change with its reversible countdown, browse
 named profiles, identify the screens. Recorded in a headless Sway session with
 two virtual outputs, so the =HEADLESS-*= names are expected.
 
-** The five-second version
 
 |                        |                                                              |
 |------------------------+--------------------------------------------------------------|
@@ -45,12 +35,6 @@ two virtual outputs, so the =HEADLESS-*= names are expected.
 
 No configuration is needed for the first launch: vindauga detects the
 compositor, reads the displays it reports, and opens on the current layout.
-
-** Project status
-
-vindauga is at *0.4.2*. The studio, both backends, profiles, login restore and
-the packaging recipes are in place. It is young software, which is why every
-Apply needs a Keep. [[file:NEWS.org][NEWS.org]] has the history.
 
 #+toc: headlines 2
 
