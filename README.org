@@ -5,7 +5,7 @@
 #+language: en
 #+options: toc:nil num:nil
 
-[[./badges/version-0.4.0.svg]] [[./badges/license-mit.svg]] [[./badges/rust-1.92+.svg]] [[./badges/gtk-4.16+.svg]] [[./badges/guile-3.0.svg]] [[./badges/guix-guix-scm.svg]] [[./badges/nix-default-nix.svg]] [[./badges/cargo-test.svg]]
+[[./badges/version-0.4.1.svg]] [[./badges/license-mit.svg]] [[./badges/rust-1.92+.svg]] [[./badges/gtk-4.16+.svg]] [[./badges/guile-3.0.svg]] [[./badges/guix-guix-scm.svg]] [[./badges/nix-default-nix.svg]] [[./badges/cargo-test.svg]]
 
 #+attr_html: :width 132
 [[file:assets/vindauga-logo.svg]]
@@ -140,7 +140,7 @@ actually do. This is where vindauga stands today:
 | Arrange displays by dragging    | Yes — snap to edges, origin and grid; row/column arrangements    |
 | Resolution                      | Every mode the panel reports, with the preferred one marked; *Use recommended* returns to it |
 | “Show all resolutions”          | Yes — low modes are hidden until asked for, as on macOS          |
-| Restore the arrangement at login | Yes — a systemd user service, or the session's XDG autostart     |
+| Restore the arrangement at login | Yes — a systemd user service, niri's own startup hook, or the session's XDG autostart |
 | Refresh rate                    | Every rate at the chosen resolution, fastest first               |
 | Scaling                         | 100/125/150/175/200 % buttons and a custom 0.5–4× slider          |
 | Rotation                        | 0°, 90°, 180°, 270°                                              |
@@ -796,12 +796,18 @@ When a systemd user manager is available *and this session starts
 =~/.config/systemd/user/vindauga-restore.service=, enables it for the target,
 and reloads the user manager. The service is wanted by the target and ordered
 after it, so the compositor and its socket exist by the time
-=vindauga restore --if-present= runs. Otherwise it writes
+=vindauga restore --if-present= runs. In a niri session (=XDG_CURRENT_DESKTOP=
+names niri, or =NIRI_SOCKET= is set) it writes a marked
+=spawn-sh-at-startup= line into =~/.config/niri/config.kdl= instead, because
+niri reads no autostart directory; the line carries the comment
+=// vindauga: restore the kept display arrangement at login= above it, which is
+what =status= looks for and =disable= removes, and the rest of the file is left
+as it was. Otherwise it writes
 =~/.config/autostart/vindauga-restore.desktop=, which runs only in a session
 that reads XDG autostart; a session-specific startup line remains the reliable
-fallback where neither convention is followed. =disable= removes both and leaves
-=layout.json= alone, and =-n= or =--dry-run= prints what would be written
-without changing anything.
+fallback where none of these conventions is followed. =disable= removes every
+form and leaves =layout.json= alone, and =-n= or =--dry-run= prints what would
+be written without changing anything.
 
 =vindauga restore= with no name prefers =#:default-profile= when the file sets
 one, and otherwise applies the arrangement in =layout.json=. Use
@@ -823,7 +829,7 @@ If the session already has its own startup mechanism, the equivalent is:
 
 #+begin_src sh
 # niri: ~/.config/niri/config.kdl
-spawn-at-startup "vindauga" "restore" "--if-present"
+spawn-sh-at-startup "vindauga restore --if-present"
 
 # LabWC: ~/.config/labwc/autostart
 vindauga restore --if-present &
@@ -930,7 +936,8 @@ Options page, if the session does not report a preference.
 The first Keep enables login restore unless vindauga is running from a build
 tree. =vindauga autostart status= shows the installed form. Run =vindauga
 autostart disable=, or turn off *Options → Startup*. Disabling removes the
-service or autostart entry but leaves =layout.json= in place.
+service, the startup line in niri's config or the autostart entry, whichever was
+installed, and leaves =layout.json= in place.
 
 ** I changed the scale and the screen went dark
 
@@ -1044,7 +1051,7 @@ The source is arranged around the same boundary:
 | =src/settings.rs=       | the Scheme file, and profiles as Scheme again               |
 | =src/ui/=               | the window, the canvas, the palette and the stylesheet      |
 | =src/identify.rs=       | the number overlays                                         |
-| =src/autostart.rs=      | the login service, its XDG fallback and their files         |
+| =src/autostart.rs=      | the login service, niri's startup line, the XDG fallback and their files |
 | =scheme/vindauga/=      | the =(vindauga config)= language                           |
 
 ** Packaging and releases

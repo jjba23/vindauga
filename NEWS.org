@@ -2,6 +2,40 @@
 #+author: Josep Bigorra
 #+language: en
 
+* 0.4.1 — 2026-12-27
+
+** Fixes
+- =vindauga autostart enable= now wires the login restore into a niri session.
+  niri does not read =~/.config/autostart=, so the XDG entry the previous
+  release wrote there was a file nobody opened: a login came up at the
+  compositor's own scale while the studio reported the restore as on.  A niri
+  session, named by =XDG_CURRENT_DESKTOP= or by =NIRI_SOCKET=, is now given a
+  marked =spawn-sh-at-startup "… restore --if-present"= line in
+  =~/.config/niri/config.kdl=, and a stale XDG entry is removed so the restore
+  cannot run twice.  A niri session with no config to edit is an error that
+  prints the line to add, rather than a desktop entry that will never run.
+- =vindauga autostart status= reports that line as the installed form (method
+  =niri=, label =niri spawn-sh-at-startup=), so it no longer answers "on" for an
+  entry the session does not read.  =-n= and =--dry-run= print the line that
+  would be added.
+- =vindauga autostart disable= takes the marked line back out of niri's config
+  and leaves the rest of the file byte for byte as it was; a line the marker did
+  not add is never removed with it.
+
+** Tests
+- =tests/autostart.rs= covers the niri path: enabling writes the startup line
+  into the niri config and writes no XDG entry, =status= answers =niri=,
+  disabling restores the config exactly, and a niri session with no config is
+  told the line to add.  The sandbox clears =XDG_CURRENT_DESKTOP= and
+  =NIRI_SOCKET=, so the desktop the tests run inside cannot choose the
+  mechanism.  =src/autostart.rs= adds unit tests for the generated line, the
+  quoting of a path with a space or a =%=, and the add/remove round trip.
+
+** Documentation
+- README's login-restore section documents the niri form of the integration,
+  and the example for a session with its own startup hook is the
+  =spawn-sh-at-startup= line niri actually reads.
+
 * 0.4.0 — 2026-12-03
 
 ** Features

@@ -1,3 +1,14 @@
+vindauga (0.4.1-1) unstable; urgency=medium
+
+  * New upstream release: the login restore works under niri.  niri reads no
+    XDG autostart directory, so `vindauga autostart enable` used to write an
+    entry nothing ran and a login kept the compositor's own scale while the
+    studio reported the restore as on; it now adds a marked
+    spawn-sh-at-startup line to niri's own config, reports it as the installed
+    form, and takes it back out on disable.
+
+ -- Josep Bigorra <jjbigorra@gmail.com>  Sun, 27 Dec 2026 21:07:39 +0100
+
 vindauga (0.4.0-1) unstable; urgency=medium
 
   * New upstream release: persisted, automatically recovered Apply

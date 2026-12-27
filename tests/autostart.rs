@@ -101,7 +101,10 @@ impl Sandbox {
             .env("XDG_STATE_HOME", &self.state)
             .env("HOME", &self.home)
             .env("PATH", path)
+            // The sandbox is a session of its own: whatever desktop the test
+            // runner happens to be inside must not pick the mechanism.
             .env_remove("NIRI_SOCKET")
+            .env_remove("XDG_CURRENT_DESKTOP")
             .env_remove("WAYLAND_DISPLAY");
 
         for (name, value) in extra {
@@ -351,6 +354,83 @@ fn restore_if_present_reports_a_layout_that_names_no_display() {
         stderr(&output).contains("names no display"),
         "{}",
         stderr(&output)
+    );
+}
+
+#[test]
+fn a_niri_session_gets_a_startup_line_in_niris_own_config() {
+    let sandbox = Sandbox::new("niri");
+    let niri_config = sandbox.config.join("niri/config.kdl");
+    let original = "input {\n  keyboard {\n    xkb {\n      layout \"us\"\n    }\n  }\n}\n";
+
+    fs::create_dir_all(niri_config.parent().expect("niri directory"))
+        .expect("create the niri directory");
+    fs::write(&niri_config, original).expect("write the niri config");
+
+    let enabled = sandbox.run_with_env(
+        &sandbox.empty_bin,
+        &["autostart", "enable"],
+        &[("XDG_CURRENT_DESKTOP", "niri")],
+    );
+
+    assert!(enabled.status.success(), "{}", stderr(&enabled));
+    assert!(
+        !sandbox.desktop().exists(),
+        "a niri session never reads an XDG autostart entry"
+    );
+
+    let written = fs::read_to_string(&niri_config).expect("read the niri config");
+
+    assert!(written.contains("spawn-sh-at-startup"), "{written}");
+    assert!(written.contains("restore --if-present"), "{written}");
+    assert!(written.starts_with(original), "{written}");
+
+    let status = sandbox.run_with_env(
+        &sandbox.empty_bin,
+        &["autostart", "status", "--json"],
+        &[("XDG_CURRENT_DESKTOP", "niri")],
+    );
+    let json: serde_json::Value =
+        serde_json::from_str(stdout(&status).trim()).expect("status is JSON");
+
+    assert_eq!(json["enabled"], true);
+    assert_eq!(json["method"], "niri");
+
+    let disabled = sandbox.run_with_env(
+        &sandbox.empty_bin,
+        &["autostart", "disable"],
+        &[("XDG_CURRENT_DESKTOP", "niri")],
+    );
+
+    assert!(disabled.status.success(), "{}", stderr(&disabled));
+    assert_eq!(
+        fs::read_to_string(&niri_config).expect("read the niri config"),
+        original,
+        "disabling changed the rest of the niri config"
+    );
+}
+
+#[test]
+fn a_niri_session_without_a_config_is_told_the_line_to_add() {
+    let sandbox = Sandbox::new("niri-no-config");
+    let output = sandbox.run_with_env(
+        &sandbox.empty_bin,
+        &["autostart", "enable"],
+        &[("XDG_CURRENT_DESKTOP", "niri")],
+    );
+
+    assert!(
+        !output.status.success(),
+        "an integration niri will not read was reported as installed"
+    );
+    assert!(
+        stderr(&output).contains("spawn-sh-at-startup"),
+        "{}",
+        stderr(&output)
+    );
+    assert!(
+        !sandbox.desktop().exists(),
+        "a dead XDG entry was written for niri"
     );
 }
 

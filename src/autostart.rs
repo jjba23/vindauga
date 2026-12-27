@@ -15,6 +15,11 @@
 //! autostart entry is written instead; it works where the desktop reads that
 //! directory.  Either way the unit/entry names a stable executable path, never
 //! a cargo build tree or a package-store path that may be collected.
+//!
+//! niri is the exception to the XDG entry: niri does not read
+//! `~/.config/autostart`, so an entry there is a file nobody opens.  A niri
+//! session is asked for the restore with a `spawn-sh-at-startup` line in its
+//! own config, which is the only startup hook niri has.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -23,6 +28,11 @@ use std::process::Command;
 pub const SERVICE_NAME: &str = "vindauga-restore.service";
 pub const DESKTOP_NAME: &str = "vindauga-restore.desktop";
 
+/// The comment that marks the line vindauga adds to a niri config.  It is what
+/// `status` looks for and what `disable` removes, so the rest of the file is
+/// never touched.
+pub const NIRI_MARKER: &str = "// vindauga: restore the kept display arrangement at login";
+
 /// The systemd target a graphical session reaches.
 const GRAPHICAL_TARGET: &str = "graphical-session.target";
 
@@ -30,6 +40,7 @@ const GRAPHICAL_TARGET: &str = "graphical-session.target";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Method {
     Systemd,
+    Niri,
     Xdg,
 }
 
@@ -38,6 +49,7 @@ impl Method {
     pub fn key(self) -> &'static str {
         match self {
             Method::Systemd => "systemd",
+            Method::Niri => "niri",
             Method::Xdg => "xdg",
         }
     }
@@ -46,6 +58,7 @@ impl Method {
     pub fn label(self) -> &'static str {
         match self {
             Method::Systemd => "systemd user service",
+            Method::Niri => "niri spawn-sh-at-startup",
             Method::Xdg => "XDG autostart",
         }
     }
@@ -89,6 +102,36 @@ pub fn systemd_path() -> PathBuf {
 
 pub fn xdg_path() -> PathBuf {
     config_home().join("autostart").join(DESKTOP_NAME)
+}
+
+/// niri's own config, which is the only place niri looks for a startup hook.
+pub fn niri_config_path() -> PathBuf {
+    config_home().join("niri").join("config.kdl")
+}
+
+/// Whether this session is running niri.  The desktop name is what a login sets
+/// and what `vindauga autostart enable` is run from; the socket is the
+/// compositor's own answer, and is what a bare `niri` without `--session` sets.
+fn niri_session() -> bool {
+    let named = std::env::var("XDG_CURRENT_DESKTOP")
+        .map(|value| value.to_ascii_lowercase().contains("niri"))
+        .unwrap_or(false);
+    let socketed = std::env::var_os("NIRI_SOCKET").is_some_and(|value| !value.is_empty());
+
+    named || socketed
+}
+
+/// Whether a niri config exists to be edited.  vindauga never creates one: an
+/// empty `config.kdl` would replace every default niri ships with.
+fn use_niri() -> bool {
+    niri_session() && niri_config_path().is_file()
+}
+
+/// Whether the marked line is already in niri's config.
+fn niri_installed() -> bool {
+    std::fs::read_to_string(niri_config_path())
+        .map(|text| text.lines().any(|line| line.trim() == NIRI_MARKER))
+        .unwrap_or(false)
 }
 
 /// The path a login service should name.
@@ -195,6 +238,7 @@ fn is_enabled() -> bool {
 pub fn status() -> Status {
     let unit = systemd_path();
     let desktop = xdg_path();
+    let niri = niri_config_path();
     let usable = use_systemd();
 
     // An enabled service is the strongest answer.  A disabled unit beside a
@@ -207,6 +251,15 @@ pub fn status() -> Status {
         };
     }
 
+    // A line in niri's own config is the only form a niri session runs.
+    if niri_installed() {
+        return Status {
+            enabled: true,
+            method: Method::Niri,
+            path: niri,
+        };
+    }
+
     if desktop.is_file() {
         return Status {
             enabled: true,
@@ -216,17 +269,25 @@ pub fn status() -> Status {
     }
 
     if usable {
-        Status {
+        return Status {
             enabled: false,
             method: Method::Systemd,
             path: unit,
-        }
-    } else {
-        Status {
+        };
+    }
+
+    if use_niri() {
+        return Status {
             enabled: false,
-            method: Method::Xdg,
-            path: desktop,
-        }
+            method: Method::Niri,
+            path: niri,
+        };
+    }
+
+    Status {
+        enabled: false,
+        method: Method::Xdg,
+        path: desktop,
     }
 }
 
@@ -263,6 +324,121 @@ pub fn desktop_entry(executable: &Path) -> String {
          X-GNOME-Autostart-enabled=true\n",
         exec_arg(executable)
     )
+}
+
+/// The block `vindauga autostart enable` adds to a niri config.
+///
+/// niri hands the line to a shell, so the path is quoted as one shell word;
+/// KDL then wants the quotes of its own string escaped.
+pub fn niri_entry(executable: &Path) -> String {
+    let command = format!("{} restore --if-present", shell_arg(executable));
+
+    format!(
+        "{NIRI_MARKER}\nspawn-sh-at-startup \"{}\"\n",
+        kdl_string(&command)
+    )
+}
+
+/// Quote a path as one shell word, for a line a shell will read.
+fn shell_arg(executable: &Path) -> String {
+    let text = executable.display().to_string();
+    let mut escaped = String::with_capacity(text.len() + 2);
+
+    escaped.push('"');
+
+    for character in text.chars() {
+        if matches!(character, '"' | '\\' | '$' | '`') {
+            escaped.push('\\');
+        }
+
+        escaped.push(character);
+    }
+
+    escaped.push('"');
+    escaped
+}
+
+/// Escape the text of a KDL string, which is what niri's config is written in.
+fn kdl_string(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+
+    for character in text.chars() {
+        match character {
+            '"' | '\\' => {
+                escaped.push('\\');
+                escaped.push(character);
+            }
+            '\n' | '\r' | '\t' => escaped.push(' '),
+            _ => escaped.push(character),
+        }
+    }
+
+    escaped
+}
+
+/// Put the marked line into niri's config, once.  Everything already in the
+/// file is left as it was, in the order it was written.
+fn add_niri_entry(path: &Path, entry: &str) -> Result<(), String> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|error| format!("could not read {}: {error}", path.display()))?;
+
+    if text.lines().any(|line| line.trim() == NIRI_MARKER) {
+        return Ok(());
+    }
+
+    let mut updated = text;
+
+    if !updated.is_empty() && !updated.ends_with('\n') {
+        updated.push('\n');
+    }
+
+    updated.push_str(entry);
+
+    std::fs::write(path, updated)
+        .map_err(|error| format!("could not write {}: {error}", path.display()))
+}
+
+/// Take the marked line back out, and nothing else.  A line the marker did not
+/// put there is never removed, even if the marker was edited to sit above it.
+fn remove_niri_entry(path: &Path) -> Result<(), String> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(format!("could not read {}: {error}", path.display())),
+    };
+
+    let lines: Vec<&str> = text.lines().collect();
+
+    if !lines.iter().any(|line| line.trim() == NIRI_MARKER) {
+        return Ok(());
+    }
+
+    let mut kept = Vec::with_capacity(lines.len());
+    let mut index = 0;
+
+    while index < lines.len() {
+        if lines[index].trim() == NIRI_MARKER {
+            index += 1;
+
+            if index < lines.len() && lines[index].trim_start().starts_with("spawn-sh-at-startup") {
+                index += 1;
+            }
+
+            continue;
+        }
+
+        kept.push(lines[index]);
+        index += 1;
+    }
+
+    let mut updated = kept.join("\n");
+
+    if !updated.is_empty() {
+        updated.push('\n');
+    }
+
+    std::fs::write(path, updated)
+        .map_err(|error| format!("could not write {}: {error}", path.display()))
 }
 
 /// Quote a path for a systemd `ExecStart=` and a desktop `Exec=`.  Both accept
@@ -353,6 +529,47 @@ pub fn enable(executable: &Path, dry_run: bool) -> Result<Status, String> {
         });
     }
 
+    // niri never reads `~/.config/autostart`: a desktop entry there would be a
+    // file nobody opens, and a login would look restored while nothing ran.
+    if niri_session() {
+        let path = niri_config_path();
+
+        if !path.is_file() {
+            return Err(format!(
+                "this is a niri session, and niri does not read XDG autostart entries.  \
+                 niri's config {} was not found, so there is nothing to add the startup line \
+                 to.  Add this to it by hand:\n{}",
+                path.display(),
+                niri_entry(executable)
+            ));
+        }
+
+        let entry = niri_entry(executable);
+
+        if dry_run {
+            println!("Would add to {}:\n{entry}", path.display());
+            return Ok(Status {
+                enabled: true,
+                method: Method::Niri,
+                path,
+            });
+        }
+
+        add_niri_entry(&path, &entry)?;
+
+        // One restore at login: an entry left over from a session that did read
+        // XDG autostart would run it a second time.
+        if let Err(error) = remove(&xdg_path()) {
+            eprintln!("vindauga: {error}");
+        }
+
+        return Ok(Status {
+            enabled: true,
+            method: Method::Niri,
+            path,
+        });
+    }
+
     let path = xdg_path();
     let contents = desktop_entry(executable);
 
@@ -384,10 +601,11 @@ pub fn enable(executable: &Path, dry_run: bool) -> Result<Status, String> {
     })
 }
 
-/// Remove both forms.  It is safe to call when nothing is installed.
+/// Remove every form.  It is safe to call when nothing is installed.
 pub fn disable(dry_run: bool) -> Result<Status, String> {
     let unit = systemd_path();
     let desktop = xdg_path();
+    let niri = niri_config_path();
 
     if dry_run {
         if unit.is_file() {
@@ -398,7 +616,11 @@ pub fn disable(dry_run: bool) -> Result<Status, String> {
             println!("Would remove {}", desktop.display());
         }
 
-        if !unit.is_file() && !desktop.is_file() {
+        if niri_installed() {
+            println!("Would take the startup line out of {}", niri.display());
+        }
+
+        if !unit.is_file() && !desktop.is_file() && !niri_installed() {
             println!("Restore at login is already off.");
         }
 
@@ -406,6 +628,10 @@ pub fn disable(dry_run: bool) -> Result<Status, String> {
     }
 
     let mut errors = Vec::new();
+
+    if let Err(error) = remove_niri_entry(&niri) {
+        errors.push(error);
+    }
 
     if unit.is_file() {
         if systemd_available()
@@ -520,12 +746,104 @@ mod tests {
     fn status_is_off_when_nothing_is_installed() {
         // This only inspects files; it never enables a service.  A developer's
         // machine may already have an integration, so the assertion is about
-        // the path being one of the two known locations, not about off.
+        // the path being one of the known locations, not about off.
         let status = status();
 
         assert!(
-            status.path == systemd_path() || status.path == xdg_path(),
+            status.path == systemd_path()
+                || status.path == xdg_path()
+                || status.path == niri_config_path(),
             "status names a known integration path"
+        );
+    }
+
+    #[test]
+    fn the_niri_entry_is_a_startup_hook_niri_will_read() {
+        let entry = niri_entry(&executable());
+
+        assert!(entry.starts_with(NIRI_MARKER), "{entry}");
+        assert!(
+            entry.contains(
+                "spawn-sh-at-startup \"\\\"/home/someone/.local/bin/vindauga\\\" \
+                 restore --if-present\""
+            ),
+            "{entry}"
+        );
+    }
+
+    #[test]
+    fn a_niri_path_with_a_space_and_a_percent_stays_one_word() {
+        let entry = niri_entry(Path::new("/opt/a b 100%/vindauga"));
+
+        // A percent is a systemd specifier and a desktop-entry field code, not
+        // a shell character: niri must see the path unchanged, quoted as one
+        // word inside the KDL string.
+        assert!(entry.contains("\\\"/opt/a b 100%/vindauga\\\""), "{entry}");
+        assert!(!entry.contains("%%"), "{entry}");
+    }
+
+    #[test]
+    fn the_niri_line_is_added_once_and_removed_alone() {
+        let directory = tempfile::tempdir().expect("a temporary directory");
+        let path = directory.path().join("config.kdl");
+        let original = "input {\n  keyboard {\n    xkb {\n      layout \"us\"\n    }\n  }\n}\n";
+
+        std::fs::write(&path, original).expect("write the niri config");
+        add_niri_entry(&path, &niri_entry(&executable())).expect("add the startup line");
+        add_niri_entry(&path, &niri_entry(&executable())).expect("add it again");
+
+        let written = std::fs::read_to_string(&path).expect("read the niri config");
+
+        assert_eq!(written.matches(NIRI_MARKER).count(), 1, "{written}");
+        assert!(written.starts_with(original), "{written}");
+        assert!(
+            written.contains(
+                "spawn-sh-at-startup \"\\\"/home/someone/.local/bin/vindauga\\\" \
+                 restore --if-present\""
+            ),
+            "the hook is missing: {written}"
+        );
+
+        remove_niri_entry(&path).expect("remove the startup line");
+
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("read the niri config"),
+            original,
+            "removing the startup line changed the rest of the config"
+        );
+    }
+
+    #[test]
+    fn a_niri_line_that_was_edited_out_of_shape_is_not_removed_with_a_stranger() {
+        let directory = tempfile::tempdir().expect("a temporary directory");
+        let path = directory.path().join("config.kdl");
+        let original = format!("{NIRI_MARKER}\nworkspace 1\n");
+
+        std::fs::write(&path, &original).expect("write the niri config");
+        remove_niri_entry(&path).expect("remove the marker");
+
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("read the niri config"),
+            "workspace 1\n",
+            "a line the marker did not add was removed with it"
+        );
+    }
+
+    #[test]
+    fn removing_a_niri_line_from_a_config_without_one_changes_nothing() {
+        let directory = tempfile::tempdir().expect("a temporary directory");
+        let path = directory.path().join("config.kdl");
+
+        assert!(remove_niri_entry(&path).is_ok(), "a missing file is fine");
+
+        let original = "cursor {\n  xcursor-size 32\n}\n";
+
+        std::fs::write(&path, original).expect("write the niri config");
+        remove_niri_entry(&path).expect("remove nothing");
+
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("read the niri config"),
+            original
         );
     }
 }
