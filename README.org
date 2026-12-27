@@ -5,98 +5,76 @@
 #+language: en
 #+options: toc:nil num:nil
 
-[[./badges/version-0.4.1.svg]] [[./badges/license-mit.svg]] [[./badges/rust-1.92+.svg]] [[./badges/gtk-4.16+.svg]] [[./badges/guile-3.0.svg]] [[./badges/guix-guix-scm.svg]] [[./badges/nix-default-nix.svg]] [[./badges/cargo-test.svg]]
+[[./badges/version-0.4.2.svg]] [[./badges/license-mit.svg]] [[./badges/rust-1.92+.svg]] [[./badges/gtk-4.16+.svg]] [[./badges/guile-3.0.svg]] [[./badges/guix-guix-scm.svg]] [[./badges/nix-default-nix.svg]] [[./badges/cargo-test.svg]]
 
 #+attr_html: :width 132
 [[file:assets/vindauga-logo.svg]]
 
-* vindauga: arrange your displays. Keep your desk.
+* vindauga: arrange your displays
 
-Welcome! *vindauga* is a calm, capable display configuration studio for
-Wayland desktops. It arranges, scales, rotates and mode-sets your monitors from
-one friendly window, then writes the result back through the compositor's own
-protocol. Drag a screen where it belongs, zoom in for a precise edge, choose the
-mode it should run, and press *Apply*. If the new arrangement is not right, press
-*Revert* — or simply walk away and let the countdown put your old desk back.
+*vindauga* arranges, scales, rotates and mode-sets the displays of a Wayland
+session from one window, and writes the result through the compositor's own
+protocol. Drag a screen where it belongs, choose its mode and rate, press
+*Apply*. If the result is wrong, press *Revert*; if you walk away, the countdown
+puts the previous arrangement back.
 
-vindauga is for anyone who has ever squinted at a wall of =output= blocks,
-juggled a laptop and a dock, rotated a portrait monitor, or wished their display
-settings belonged to the session rather than to a particular desktop shell. It works on [[https://github.com/YaLTeR/niri][niri]] and on
-compositors that speak =wlr-output-management= — LabWC, Sway, River and Wayfire
-among them — and it reads its own Scheme configuration with GNU Guile. The name
-is Old Norse: *vindauga*, “wind eye”, the ancestor of the English word window —
-a small opening through which to see the wider view.
-
-#+begin_quote
-A display program should not need a shell to evaluate its configuration, and a
-layout change should not be able to leave you looking at a black screen.
-vindauga does its own reading and writing, and every Apply is given a way back.
-#+end_quote
+It works on [[https://github.com/YaLTeR/niri][niri]] and on compositors that speak
+=wlr-output-management= — LabWC, Sway, River and Wayfire among them — and it
+evaluates its own Scheme settings with GNU Guile, so a display setup does not
+belong to one desktop shell's configuration format. The name is Old Norse:
+*vindauga*, "wind eye", the ancestor of the English word window.
 
 ** See it in action
 
 #+attr_html: :width 860 :alt A visual tour of vindauga: two displays on an arrangement canvas, an applied layout with Keep and Revert, the Profiles page, and the Identify overlay numbering a screen
 [[file:assets/vindauga-demo.gif]]
 
-#+begin_quote
-A quick visual tour: arrange two displays, apply a scale change with a
-reversible countdown, browse named profiles, and identify the screens. Recorded
-in an isolated headless Sway session with two virtual outputs, so the
-=HEADLESS-*= names are expected; no physical display was touched.
-#+end_quote
+Arrange two displays, apply a scale change with its reversible countdown, browse
+named profiles, identify the screens. Recorded in a headless Sway session with
+two virtual outputs, so the =HEADLESS-*= names are expected.
 
 ** The five-second version
 
 |                        |                                                              |
 |------------------------+--------------------------------------------------------------|
 | *What it is*           | A standalone GTK4 studio for arranging Wayland displays      |
-| *Who it is for*        | niri, LabWC, Sway, River, Wayfire and other wlroots users    |
-| *Why you will like it* | Drag-and-drop arrangement, every mode and rate, screen previews, Scheme profiles, and a Keep/Revert guard on every change |
-| *How to start it*      | =vindauga= — no arguments, no configuration file required     |
-| *How to keep a change* | Press *Keep* after Apply; *Options → Startup* can turn off login restore |
-| *How to change it*     | Use the window, or edit =~/.config/vindauga/settings.scm=      |
+| *Backends*             | niri's IPC, or =wlr-output-management= (LabWC, Sway, River, Wayfire) |
+| *How to start it*      | =vindauga= — no arguments, no settings file required          |
+| *How to keep a change* | Press *Keep* after Apply; *Options → Startup* controls login restore |
+| *How to change it*     | In the window, or =~/.config/vindauga/settings.scm=            |
 
-No configuration is needed for the first launch: vindauga detects your
-compositor, reads the displays it reports, and opens on a safe, current layout.
-The hardest part is choosing which screen gets the good spot.
+No configuration is needed for the first launch: vindauga detects the
+compositor, reads the displays it reports, and opens on the current layout.
 
 ** Project status
 
-vindauga is at *0.4.0*. The core studio, both backends, profiles, login
-restore and the packaging recipes are all in place. Bugs and rough edges are
-still possible — this is young software — so the Apply/Revert guard is there for
-a reason. The [[file:NEWS.org][release notes]] tell the story so far.
+vindauga is at *0.4.2*. The studio, both backends, profiles, login restore and
+the packaging recipes are in place. It is young software, which is why every
+Apply needs a Keep. [[file:NEWS.org][NEWS.org]] has the history.
 
 #+toc: headlines 2
 
 * Why vindauga?
 
 Most display settings live inside one desktop shell, speak only to that shell,
-and disappear when you log into another session. vindauga is a program:
+and are gone when you log into another session. vindauga is a program:
 
 - *It talks to the compositor, not to a shell.* niri's IPC, or the
-  =wlr-output-management-unstable-v1= protocol that the wlroots family shares.
-  No shell plugin, no D-Bus service to own, no configuration format belonging
-  to someone else.
-- *The arrangement is the interface.* Displays are rectangles on a canvas at
-  their real relative sizes. Dragging one snaps its edges to its neighbours and
-  to the origin, keeps it off the grid you choose, and refuses to leave two
-  screens on top of each other. Zoom in with the buttons or Ctrl+scroll, pan
-  with the middle button, and hold Shift for free placement.
-- *It is configured in a real language.* Your settings file is Scheme, not
-  JSON with comments. Profiles are named arrangements; a profile can turn a
-  laptop panel off and put a dock's two screens back without touching anything
-  else. The window can copy a profile back out as Scheme.
-- *A bad layout is reversible.* Apply remembers the arrangement that was
-  there, asks you to keep the new one, and puts the old one back if you do not.
-  Turning every display off is refused before it reaches the compositor.
-- *It degrades politely.* A missing settings file is not an error. A key from
-  a newer vindauga is ignored. A file that raises is reported once and the
-  defaults are used.
-- *It looks like one program.* A dark and a light palette, an accent you
-  choose, display cards, a Cairo arrangement canvas that draws the same layout
-  the compositor will receive, and an Identify overlay that numbers the screens
-  in front of you.
+  =wlr-output-management-unstable-v1= protocol the wlroots family shares. No
+  shell plugin, no D-Bus service, no configuration format belonging to someone
+  else.
+- *The arrangement is the interface.* Displays are rectangles at their real
+  relative sizes. Dragging one snaps its edges to its neighbours, the origin and
+  the grid, and refuses to leave two screens on top of each other.
+- *Settings are Scheme.* Profiles are named arrangements; one can turn a laptop
+  panel off and put a dock's two screens back without touching anything else.
+  The window copies a profile back out as Scheme.
+- *A bad layout is reversible.* Apply records the arrangement that was there and
+  puts it back unless you press Keep. Turning every display off is refused
+  before it reaches the compositor.
+- *A bad settings file is not fatal.* A missing file is not an error, an unknown
+  keyword is ignored, and a file that raises is reported once and the defaults
+  are used.
 
 * How it compares
 
@@ -123,79 +101,63 @@ another program: profiles, a saved layout, and a guard on every change.
 | niri support                    | Yes — niri's own IPC as well as =wlr-output-management=           |
 | Screen-contents video stream    | *No* — vindauga draws a new still every 5 s; wdisplays streams frames |
 
-The canvas is a still preview on purpose: capturing every frame costs power and
-keeps a compositor screencopy session open, so the preview is a fresh capture
-every five seconds while the window is active, with *Refresh preview* for an
-immediate one. The rest of the wdisplays menu is present too, and automatic
-apply still runs the same Keep/Revert countdown as a manual Apply, so a bad
-layout can be undone.
+The canvas preview is a still, not a video: capturing every frame costs power and
+holds a screencopy session open, so it takes a fresh capture every five seconds
+while the window is active, with *Refresh preview* for one right away. The rest
+of the wdisplays menu is present, and automatic apply runs the same Keep/Revert
+countdown as a manual Apply.
 
 ** To macOS Displays
 
-The comparison that matters is not a checklist of words but what a person can
-actually do. This is where vindauga stands today:
+What the Displays pane does, vindauga does too: drag to arrange, every reported
+resolution with the recommended one marked and the low modes hidden until asked
+for (*Show all resolutions*), every refresh rate at that resolution, 100–200 %
+presets and a continuous slider, quarter-turn rotation and flip, an origin
+display, turning a display off, an Identify overlay, named profiles, and a
+keep-or-revert guard on every change.
 
-| Feature                         | vindauga                                                        |
-|---------------------------------+-----------------------------------------------------------------|
-| Arrange displays by dragging    | Yes — snap to edges, origin and grid; row/column arrangements    |
-| Resolution                      | Every mode the panel reports, with the preferred one marked; *Use recommended* returns to it |
-| “Show all resolutions”          | Yes — low modes are hidden until asked for, as on macOS          |
-| Restore the arrangement at login | Yes — a systemd user service, niri's own startup hook, or the session's XDG autostart |
-| Refresh rate                    | Every rate at the chosen resolution, fastest first               |
-| Scaling                         | 100/125/150/175/200 % buttons and a custom 0.5–4× slider          |
-| Rotation                        | 0°, 90°, 180°, 270°                                              |
-| Flip the picture                | Yes — reflects horizontally, keeping the rotation                |
-| Main display                    | Modeled as the *origin* at logical (0, 0); neither backend has a primary concept, so vindauga makes the position explicit |
-| Turn a display off              | Yes — its settings are kept                                     |
-| Identify displays               | Yes — a large number and connector on every screen               |
-| Profiles                        | Named arrangements in Scheme, plus the last kept layout          |
-| Revert an unsafe change         | Yes — Keep/Revert countdown, 15 seconds by default; an interrupted Apply is recovered by the next window or `vindauga rescue` |
-| Variable refresh rate           | Yes on niri and on wlr-output-management v4                      |
-| Mirroring                       | *No* — neither protocol has it; see [[*What the backends cannot do][the limitation below]] |
-| Colour profile, HDR, brightness | *No* — these are display or compositor features outside the two protocols; use the compositor's own tool |
-| Night Shift / True Tone         | *No* — same reason                                              |
+Not offered, because neither protocol has it:
 
-The honest gaps are listed as gaps. Mirroring is not hidden behind a switch that
-does nothing, because a settings window that lies is worse than one that explains.
+- *Mirroring* — see [[*What the backends cannot do][the limitation below]].
+- *Colour profile, HDR, brightness, night shift* — these belong to the
+  compositor or the display, not to the two protocols vindauga speaks.
+
+Primary displays are a related gap: neither protocol has one, so the origin
+display at (0, 0) is what the interface can promise.
 
 * Features
 
-Here is the tour. The following sections go deeper into installation,
-configuration and the command line.
-
 ** Arrangement
 
-- A canvas that draws every display the backend reports at its true relative size and
-  position, with its number, connector and current mode, inside a painted bezel
-  and a lit screen.
-- Zoom from 20 % to 800 % with the canvas buttons or Ctrl+scroll, pan with the
-  middle button, and return to the fitted view with *Fit* (Ctrl+0).
-- Drag with the left button. Edges latch onto other displays, the origin and the
-  grid; hold *Shift* to place a display freely. The lines a snap catches are
-  drawn while the drag is in progress.
-- *Names* shows or hides the connector labels inside the displays.
-- *Show screen contents* on the Options page draws each display's own picture,
-  captured with =grim=, inside its bezel; it refreshes every five seconds while
-  the window is active, and *Refresh preview* takes one immediately. Captures
-  run in a worker, so a slow compositor cannot delay the Keep/Revert countdown.
-- A display dropped on another is pushed clear by the shortest move, so the
-  layout handed to the compositor never overlaps.
-- *Row* and *Column* arrange everything in one step; *Make origin* moves the
-  chosen display to (0, 0) and carries the rest with it, preserving the shape of
-  the arrangement.
-- Displays can be turned off and on from the list or the sheet. Turning one back
-  on finds a free position rather than dropping it on a neighbour.
+- The canvas draws every display the backend reports at its true relative size
+  and position, with its number, connector and current mode.
+- Zoom 20 %–800 % with the canvas buttons or Ctrl+scroll, pan with the middle
+  button, and return to the fitted view with *Fit* (Ctrl+0).
+- Drag with the left button: edges latch onto other displays, the origin and the
+  grid, and the lines a snap catches are drawn while the drag runs. *Shift*
+  places a display freely.
+- A display dropped on another is pushed clear, so the layout handed to the
+  compositor never overlaps. *Row* and *Column* arrange everything in one step;
+  *Make origin* moves the chosen display to (0, 0) and carries the rest with it.
+- *Names* shows or hides the connector labels. Displays can be turned off and on
+  from the list or the sheet; turning one back on finds a free position rather
+  than dropping it on a neighbour.
+- *Show screen contents* on the Options page paints each display's own picture,
+  captured with =grim=, inside its bezel. It takes a fresh capture every five
+  seconds while the window is active, and *Refresh preview* takes one
+  immediately; captures run in a worker, so a slow compositor cannot delay the
+  Keep/Revert countdown.
 
 ** Modes and appearance
 
 - Every resolution the output reports, grouped and marked with the panel's
-  preferred mode; *Show all resolutions* brings 640 × 480 and its neighbours back.
+  preferred mode; *Show all resolutions* brings 640 × 480 and its neighbours
+  back.
 - Every refresh rate at the chosen resolution, with the preferred rate marked.
-- *Default for display* puts that panel back on the mode it recommends, without
-  hunting through the list.
+- *Default for display* puts that panel back on the mode it recommends.
 - Scale presets and a continuous slider, with the resulting logical size shown
   live (“Looks like 1880 × 1253”).
-- Rotation at quarter turns and a horizontal reflection that keeps the rotation.
+- Rotation at quarter turns, and a horizontal reflection that keeps the rotation.
 - Variable refresh rate: off, always on, and — on niri — on demand.
 - The mode, scale, transform and VRR controls only appear when the backend and
   the display report that they exist.
@@ -208,59 +170,54 @@ configuration and the command line.
   own the whole desk, which is what a dock profile wants.
 - Rules are optional by default: a dock profile can be written for a dock that
   is not plugged in today, and its missing displays are reported. Mark the dock
-  =#:required? #t= and a missing display blocks the apply instead — especially
-  when the profile owns the desk and would otherwise turn off what is left.
-- Every profile apply starts with a preflight of the changes per display. The
+  =#:required? #t= and a missing display blocks the apply instead — which
+  matters when the profile owns the desk and would otherwise turn off what is
+  left.
+- Every profile apply starts with a preflight of the per-display changes. The
   window asks for confirmation; =vindauga apply= prints the same plan. If the
-  compositor fails partway through, the previous arrangement is put back and
-  the result says whether that rollback succeeded.
+  compositor fails partway through, the previous arrangement is put back and the
+  result says whether that rollback succeeded.
 - *Copy as Scheme* on a declared profile, and *Copy profile* for the arrangement
-  on screen, put a valid form on the clipboard ready to paste into the file.
-- A kept arrangement is written to
-  =$XDG_STATE_HOME/vindauga/layout.json=, so =vindauga restore= can put it back
-  at login. An arrangement that is reverted, or one whose countdown is still
-  running when the window closes, is not written; its transaction is recovered
-  by the next window start or by =vindauga rescue=.
+  on screen, put a valid form on the clipboard.
+- A kept arrangement is written to =$XDG_STATE_HOME/vindauga/layout.json=, so
+  =vindauga restore= can put it back at login. A reverted arrangement is not
+  written; one whose countdown is still running when the window closes is not
+  written either, and the next window start or =vindauga rescue= restores the
+  arrangement from before it.
 
 ** Identify
 
-- One large number per screen, with the connector and its current mode, on an
+- A large number per screen, with the connector and its current mode, on an
   overlay that takes no keyboard focus and disappears by itself.
 - Uses =wlr-layer-shell= where the compositor has it, and a fullscreen window
   where it does not.
 
 ** Safe by default
 
-- Apply is the only control in the studio that changes the whole layout at
-  once. It validates the arrangement, applies it, and shows a banner with
-  *Keep* and *Revert*; nothing is written to =layout.json= before Keep.
-- If nobody presses Keep within the configured countdown (15 seconds by
-  default), the previous arrangement is applied again.
+- Apply is the only control that changes the whole layout at once. It validates
+  the arrangement, applies it, and shows a banner with *Keep* and *Revert*;
+  nothing is written to =layout.json= before Keep.
+- If nobody presses Keep within the countdown (15 seconds by default), the
+  previous arrangement is applied again. =#:confirm-seconds 0= keeps every layout
+  at once; the Options page changes the countdown without editing the file.
 - The transaction is written to =transaction.json= before the compositor is
   touched. If the window or the compositor goes away before Keep or Revert, the
-  next window start rolls the previous arrangement back. =vindauga rescue= does
-  the same from a terminal, without opening the window.
-- *Apply changes automatically* on the Options page applies 0.9 seconds after
-  the last edit. The same Keep/Revert countdown runs, so the convenience does
-  not remove the way back.
-- =#:confirm-seconds 0= keeps every layout at once; the window's Options page can
-  change the countdown without editing the file.
+  next window start rolls the previous arrangement back; =vindauga rescue= does
+  the same from a terminal.
+- *Apply changes automatically* on the Options page applies 0.9 seconds after the
+  last edit, with the same Keep/Revert countdown.
 - The last arrangement you kept lives in =layout.json=; =vindauga restore= puts
   it back without opening a window. Revert leaves the previous arrangement in
-  that file. Closing the window during the countdown leaves it untouched at
-  first; the next window start or =vindauga rescue= restores the previous
-  arrangement and records that outcome.
+  that file, and a restore never rewrites it.
 - At login, =restore= waits up to ten seconds for the displays the saved layout
-  turned on: a dock often enumerates after the session is already up. If they
-  all arrive the saved arrangement is applied. If only some arrive, those are
-  restored and the missing connectors are reported. If none arrive, every
-  connected display that reports a usable mode is turned on at that mode in one
-  row, but the command exits non-zero rather than claim the saved arrangement
-  was restored.
-- The first *Keep* installs the login service as well, so a reboot lands on the
-  same desk without a second setup step. *Options → Startup* shows whether it
-  is on and turns it off again; once you have made that choice, later Keeps do
-  not turn it back on.
+  turned on, because a dock often enumerates after the session is already up. If
+  only some arrive, those are restored and the missing connectors are reported.
+  If none arrive, every connected display is turned on at its preferred mode in
+  one row, and the command exits non-zero rather than claim the saved
+  arrangement was restored.
+- The first *Keep* installs the login restore as well, so a reboot lands on the
+  same desk. *Options → Startup* shows whether it is on and turns it off again;
+  once you have made that choice, later Keeps do not turn it back on.
 
 The full mechanics, including what happens on a failure, are in
 [[*How Apply keeps you safe][How Apply keeps you safe]].
@@ -386,10 +343,10 @@ Ubuntu 24.04 predates =libgtk4-layer-shell-dev=; use Ubuntu 26.04 LTS or newer,
 where it is in =universe=, or build [[https://github.com/wmww/gtk4-layer-shell][gtk4-layer-shell]] first.
 
 ln -s packaging/debian debian
-dpkg-buildpackage -b -uc -us        # -> ../vindauga_0.4.0-1_amd64.deb
+dpkg-buildpackage -b -uc -us        # -> ../vindauga_0.4.2-1_amd64.deb
 rm debian
 
-sudo apt install ../vindauga_0.4.0-1_amd64.deb
+sudo apt install ../vindauga_0.4.2-1_amd64.deb
 #+end_src
 
 The crate needs Rust 1.92 (edition 2024), which is newer than the rustc in
@@ -408,8 +365,8 @@ own source directory, so make one from the tag:
 #+begin_src sh
 topdir=$(mktemp -d)
 mkdir -p "$topdir/SOURCES"
-git archive --format=tar.gz --prefix=vindauga-0.4.0/ \
-    -o "$topdir/SOURCES/vindauga-0.4.0.tar.gz" HEAD
+git archive --format=tar.gz --prefix=vindauga-0.4.2/ \
+    -o "$topdir/SOURCES/vindauga-0.4.2.tar.gz" HEAD
 rpmbuild -bb --define "_topdir $topdir" packaging/opensuse/vindauga.spec
 #+end_src
 
@@ -504,11 +461,9 @@ need, then press *Apply*. Nothing reaches the compositor before that.
    *Revert* with a countdown.
 3. If the desk looks right, press *Keep*. The arrangement is written to
    =layout.json= and becomes the one restore will use.
-4. If it does not, press *Revert* or wait for the countdown. The previous
-   arrangement is put back.
-   If the window closes or the process stops before either choice, the
-   transaction is still on disk: the next window start restores the previous
-   arrangement, and =vindauga rescue= does the same from a terminal.
+4. If it does not, press *Revert* or wait for the countdown. If the window closes
+   before either choice, the next window start or =vindauga rescue= puts the
+   previous arrangement back.
 5. Press *Identify* (the crosshair in the header) to put a large number on every
    enabled screen, so the name in the list matches the panel in front of you.
 
@@ -588,34 +543,34 @@ vindauga [options] [command]
 Exit status is 0 on success, 1 on a failure that has a message on stderr, and 2
 for a command line that cannot be understood. A settings file that cannot be
 read is not an error for the window, which opens with the defaults and a banner;
-commands that need the file (=config=, =profiles=, =apply= and =restore=) fail
-with the Scheme error instead. =vindauga autostart status= is available even when
-no settings file exists. =vindauga apply= prints a preflight first and refuses a
-profile whose required display is missing; =--dry-run= stops after the
-preflight. It is explicit: after applying, it records the layout for the next
-login, just as a window Keep does. =vindauga restore= only reads that layout and
-never rewrites it, so a transient display cannot change what the next login
-expects. A named or default profile restore uses the same preflight,
-required-display refusal and rollback as =vindauga apply=; it still leaves
-=layout.json= alone. The window's Apply waits for Keep; the command line is already a
-decision. =vindauga rescue= is the no-window recovery path: it finishes an
-interrupted Keep, or restores the arrangement recorded before an Apply that was
-never kept. It reads =transaction.json= before opening a compositor, so the
-nothing-to-do case works from a terminal without a session; the arrangement it
-restores is written to =layout.json= and the outcome to =history.json=. If the
-display topology changed, it restores every recorded head that is still
-connected, leaves extra heads as they are, and names the recorded heads that are
-missing instead of failing the whole rescue. =vindauga history= prints the
-settled ledger. =vindauga apply= writes its own transaction around the profile
-apply, so a process killed in the middle can be recovered, and records a
-successful command as kept. =vindauga restore= records a successful restore as
-applied without rewriting =layout.json=; a fallback leaves the transaction for
-the next start. An interrupted Keep is completed before =save= writes or
-=restore= reads, so the chosen layout is not lost; any other pending transaction
-is settled as superseded before apply/restore start their own. =vindauga rescue
---discard= abandons a transaction that cannot be restored, including an
-unreadable one, without touching the displays. The same material is in =man
-vindauga= once installed.
+commands that need the file (=config=, =profiles=, =apply=, =restore=) fail with
+the Scheme error instead. =autostart= is available with no settings file at all.
+
+The window's Apply waits for Keep; a command on the terminal is already a
+decision:
+
+- =apply= prints a preflight, refuses a profile whose required display is
+  missing, applies, records its own transaction (so a killed process can be
+  recovered) and keeps the layout for the next login, as a window Keep does.
+  =--dry-run= stops after the preflight.
+- =restore= only reads =layout.json= — or a named or default profile, with the
+  same preflight, required-display refusal and rollback as =apply= — and never
+  rewrites the saved layout, so a transient display cannot change what the next
+  login expects. A successful restore is recorded as applied; a fallback leaves
+  its transaction for the next start.
+- =rescue= is the no-window recovery path: it finishes an interrupted Keep, or
+  restores the arrangement recorded before an Apply that was never kept. It
+  reads =transaction.json= before opening a compositor, so the nothing-to-do
+  case works without a session. If the display topology changed it restores
+  every recorded head still connected, leaves extra heads alone, and names the
+  recorded ones that are missing. =--discard= abandons a transaction that cannot
+  be restored, including an unreadable one, without touching the displays.
+- =history= prints the settled ledger.
+
+An interrupted Keep is completed before =save= writes or =restore= reads, so a
+chosen layout is not lost; any other pending transaction is settled as
+superseded before =apply= or =restore= start their own. The same material is in
+=man vindauga= once installed.
 
 * Configuration
 
@@ -760,72 +715,100 @@ that are already changed. =vindauga history= reads =history.json=.
 1. The backend validates the layout: at least one display stays on and no two
    enabled displays overlap. A layout that fails is refused before anything is
    sent.
-2. Apply writes =transaction.json= first, holding both the arrangement that was
-   there and the one being applied. Then it hands the layout to the backend.
-3. The banner offers *Keep* and *Revert* with a countdown. Nothing is written
-   to =layout.json= yet: a layout nobody keeps must not become the next login.
+2. Apply writes =transaction.json= first, holding the arrangement that was there
+   and the one being applied, then hands the layout to the backend.
+3. The banner offers *Keep* and *Revert* with a countdown. Nothing is written to
+   =layout.json= yet: a layout nobody keeps must not become the next login.
 4. *Keep* writes the new arrangement and stops the countdown. If the countdown
    reaches zero, Revert re-applies the previous arrangement and writes that one.
-   Closing the window before either choice leaves =layout.json= untouched;
-   the next window start, or =vindauga rescue=, restores the arrangement from
-   before the Apply. A transaction already marked as Keep is completed instead.
-   Each settled transaction is appended to =history.json=. If a display from
-   the recorded arrangement is no longer connected, the heads that are still
-   there are restored and the missing ones are named; an extra connected head
-   is left as it is. An explicit =save=, =apply= or =restore= completes an
-   interrupted Keep first, then settles any other pending transaction as
-   superseded, so the command line cannot be undone by the next window start. A
-   successful command-line apply records its own kept
-   transaction; a successful restore records it as applied.
 
-Open the Options page to change the countdown; =#:confirm-seconds 0= skips the
-countdown and keeps a layout immediately.
+Close the window before either choice and =layout.json= is untouched, while the
+transaction stays on disk: the next window start, or =vindauga rescue=, restores
+the arrangement from before the Apply and says so. A transaction already marked
+as Keep is completed instead. Each settled transaction is appended to
+=history.json=. If a recorded display is no longer connected, the heads that are
+still there are restored and the missing ones are named; an extra connected head
+is left as it is.
+
+Open the Options page to change the countdown; =#:confirm-seconds 0= skips it and
+keeps a layout immediately.
 
 ** Login restore
 
 The first Keep turns on login restore by itself. *Options → Startup* shows the
-result and can turn it off; the command-line equivalent is:
+result and turns it off again; the command-line equivalent is:
 
 #+begin_src sh
 vindauga autostart enable
 vindauga autostart status
+vindauga autostart disable
 #+end_src
 
-When a systemd user manager is available *and this session starts
-=graphical-session.target=*, that writes
-=~/.config/systemd/user/vindauga-restore.service=, enables it for the target,
-and reloads the user manager. The service is wanted by the target and ordered
-after it, so the compositor and its socket exist by the time
-=vindauga restore --if-present= runs. In a niri session (=XDG_CURRENT_DESKTOP=
-names niri, or =NIRI_SOCKET= is set) it writes a marked
-=spawn-sh-at-startup= line into =~/.config/niri/config.kdl= instead, because
-niri reads no autostart directory; the line carries the comment
-=// vindauga: restore the kept display arrangement at login= above it, which is
-what =status= looks for and =disable= removes, and the rest of the file is left
-as it was. Otherwise it writes
-=~/.config/autostart/vindauga-restore.desktop=, which runs only in a session
-that reads XDG autostart; a session-specific startup line remains the reliable
-fallback where none of these conventions is followed. =disable= removes every
-form and leaves =layout.json= alone, and =-n= or =--dry-run= prints what would
-be written without changing anything.
+What =enable= installs depends on what the session will actually run:
 
-=vindauga restore= with no name prefers =#:default-profile= when the file sets
-one, and otherwise applies the arrangement in =layout.json=. Use
-=vindauga restore --dry-run= first; it prints the layout and changes nothing.
-A login restore (=--if-present=, the form the service runs) waits up to ten
-seconds for the displays the saved layout turned on, so a dock that enumerates
-late is still restored rather than missed. A restore never rewrites
-=layout.json=, so a partial one or a transient extra display cannot change what
-the next login expects. When no saved display is connected, restore applies a
-safe preferred layout and exits non-zero: the desk is usable, but nothing was
-restored. A =#:default-profile= is applied exactly as declared, with the same
-preflight, required-display refusal and rollback as =vindauga apply=; the wait
-and fallback above concern =layout.json=. =restore --if-present= exits successfully
-and leaves the displays alone when nothing has been saved, which is what the
-login service runs on a fresh account; a saved file that cannot be read, or one
-that names no display, is an error rather than a quiet success.
+| Session                                                             | Installed form                                                     |
+|---------------------------------------------------------------------+--------------------------------------------------------------------|
+| a systemd user manager *and* an active =graphical-session.target=    | =~/.config/systemd/user/vindauga-restore.service=, enabled, ordered after the target |
+| niri (=XDG_CURRENT_DESKTOP= names niri, or =NIRI_SOCKET= is set)     | a marked =spawn-sh-at-startup= line in =~/.config/niri/config.kdl=   |
+| anything else                                                       | =~/.config/autostart/vindauga-restore.desktop=                      |
 
-If the session already has its own startup mechanism, the equivalent is:
+=status= reports the installed form and its file. =disable= removes whichever is
+installed and leaves =layout.json= alone; =-n= or =--dry-run= prints what would
+be written without changing anything. Each form runs the same command:
+
+#+begin_src sh
+vindauga restore --if-present
+#+end_src
+
+That command waits up to ten seconds for the displays the saved layout turned on
+(a dock often enumerates after the session is up), applies =#:default-profile= when
+the settings file sets one and =layout.json= otherwise, and never rewrites
+=layout.json=. A dock that arrives late is restored; one that only partly
+arrives is restored with the missing connectors named; when none arrives the
+connected displays are arranged at their preferred modes and the command exits
+non-zero, because a usable desk is not a restore. Nothing saved is a quiet
+success, so a fresh account is not a login error; a saved file that cannot be
+read, or one that names no display, is an error rather than a quiet success.
+
+** Autostart quirks
+
+- *niri reads no autostart directory.* =~/.config/autostart= is ignored, and an
+  XDG entry only runs under =niri --session= with =xdg-desktop-autostart=
+  installed. A plain =niri= started by a session script runs nothing at all,
+  which is why =enable= puts the line in niri's config instead. An XDG entry left
+  there by hand looks installed and does nothing.
+- *The niri line lives in a file something else may own.* =enable= adds its line
+  to =~/.config/niri/config.kdl= as it is and changes nothing else. If that file
+  is generated (heks-linux, Home Manager, a dotfiles script), the next
+  regeneration removes the line: put it in the generator, or run =vindauga
+  autostart enable= again afterwards.
+- *The marker comment is how the line is found.* =status= looks for
+  =// vindauga: restore the kept display arrangement at login= and =disable=
+  removes that marker and the =spawn-sh-at-startup= under it. Delete the comment
+  and the line still runs at login, but =status= answers "off" and =disable= will
+  not touch it.
+- *niri reads its startup commands once, at startup.* Adding the line, by hand
+  or with =enable=, does nothing to the session you are in; it takes effect at
+  the next login.
+- *The systemd form needs =graphical-session.target=, not just a user manager.*
+  Where the target is never reached the unit would never run, so =enable= falls
+  back to the XDG entry. The unit also needs =NIRI_SOCKET= in its environment:
+  a session that does not put it there (niri does, with its
+  =dbus-update-activation-environment ... NIRI_SOCKET= line) fails the restore
+  with "no display backend found".
+- *Only one mechanism should run it.* =enable= removes a stale entry from the
+  others, so the restore cannot run twice.
+- *Enabling names a stable executable.* A Keep from a build in =target/=, or a
+  binary in a package store, installs nothing; put vindauga on a stable path
+  first. Both forms refuse such a path, because the next login must still find
+  the binary.
+- *A restore that falls back leaves a transaction behind.* A restore that cannot
+  apply the saved arrangement keeps =transaction.json=, so the next studio start
+  puts the pre-restore arrangement back and says so. =vindauga rescue --discard=
+  clears it without touching the displays.
+
+A session with its own startup list — LabWC's =~/.config/labwc/autostart=, a
+niri config you generate — is better served by the line itself:
 
 #+begin_src sh
 # niri: ~/.config/niri/config.kdl
@@ -835,10 +818,6 @@ spawn-sh-at-startup "vindauga restore --if-present"
 vindauga restore --if-present &
 #+end_src
 
-Enabling names the running executable, so a Keep from a build in =target/= will
-not install a service; install vindauga to a stable path and use the Options
-switch or the command instead. Both installation paths refuse a build tree or a
-bare package-store path, because the next login must still find the binary.
 
 * Backends
 
@@ -871,8 +850,8 @@ explicitly; =vindauga list= prints which backend answered.
 
 ** What the backends cannot do
 
-Mirroring is not in either protocol, and the honest answer is more specific
-than a single no. niri's [[https://niri-wm.github.io/niri/Screencasting.html][Screencasting documentation]] says it has no
+Mirroring is not in either protocol. niri's
+[[https://niri-wm.github.io/niri/Screencasting.html][Screencasting documentation]] says it has no
 built-in output mirroring and recommends
 [[https://github.com/Ferdi265/wl-mirror][wl-mirror]], which copies a screen into a window. Sway's
 [[https://github.com/swaywm/sway/issues/8644][output-mirroring request]] is still open; a LabWC maintainer
@@ -939,6 +918,23 @@ autostart disable=, or turn off *Options → Startup*. Disabling removes the
 service, the startup line in niri's config or the autostart entry, whichever was
 installed, and leaves =layout.json= in place.
 
+** The layout is not restored at login
+
+=vindauga autostart status= says which form is installed and where. A form the
+session never runs looks installed and does nothing: niri ignores
+=~/.config/autostart=, and a niri config that a generator rewrites loses the
+=spawn-sh-at-startup= line. [[*Autostart quirks][Autostart quirks]] lists what each
+session needs. =vindauga history= shows whether a restore ever ran: a login
+restore that succeeded is recorded as applied.
+
+** I pressed Apply, closed the window, and my old arrangement came back
+
+Closing the studio while the countdown runs is not Keep and not Revert: the
+transaction stays on disk and the next window start restores the arrangement
+from before the Apply. Press *Keep* or *Revert* before closing. To settle one
+from a terminal, =vindauga rescue --discard= clears the record without changing
+the displays, and =vindauga rescue= applies what it recorded.
+
 ** I changed the scale and the screen went dark
 
 Wait for the countdown to finish, or press *Revert* if you can still reach the
@@ -950,11 +946,8 @@ until you press Keep, so a failed experiment does not become the next login.
 
 * Contributing
 
-vindauga is a small, friendly project, and contributions of every size are
-welcome: a bug report with a good reproduction, a documentation fix, a typo, a
-new packaging recipe, a test, or a patch. You do not need to be a Wayland
-protocol expert to help. If you are learning Rust, GTK or Guile, this is a good
-place to learn in public.
+Bug reports, documentation fixes, packaging recipes, tests and patches are all
+welcome.
 
 ** Reporting a bug
 
@@ -986,12 +979,10 @@ project's MIT licence.
 
 ** A few project habits
 
-- Match the voice of the code: comments explain why, not what.
-- Keep the settings language and the window in step; a new option needs both a
-  Scheme key and a place in the interface.
-- Prefer a small, well-tested change over a broad refactor.
-- Be generous with context and kind in review. Everyone here is volunteering
-  their time.
+- Comments explain why, not what.
+- Keep the settings language and the window in step: a new option needs both a
+  Scheme key and a control in the interface.
+- Prefer a small, tested change over a broad refactor.
 - If you are unsure where a change belongs, open an issue or a draft pull
   request and ask.
 
@@ -1071,13 +1062,11 @@ vindauga=, or copy those two recipes from =main=.
 
 * Acknowledgements
 
-vindauga stands on the shoulders of good free software: [[https://github.com/YaLTeR/niri][niri]] for a compositor
-with a scriptable heart, [[https://github.com/MichaelAquilina/wdisplays][wdisplays]]
-for showing what a wlroots display tool can feel like, the
-[[https://gtk.org/][GTK]] and [[https://gtk-rs.org/][gtk-rs]] communities, the
-[[https://www.gnu.org/software/guile/][GNU Guile]] project, and everyone who
-maintains the Wayland protocols and the compositors that speak them. Thank you
-for making an open desktop a place where a small tool can fit.
+Built on [[https://github.com/YaLTeR/niri][niri]]'s IPC and
+[[https://github.com/MichaelAquilina/wdisplays][wdisplays]]' example, with
+[[https://gtk.org/][GTK]] and [[https://gtk-rs.org/][gtk-rs]] for the window,
+[[https://www.gnu.org/software/guile/][GNU Guile]] for the settings language, and
+the Wayland protocols and compositors underneath.
 
 * License
 

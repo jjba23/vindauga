@@ -2,6 +2,28 @@
 #+author: Josep Bigorra
 #+language: en
 
+* 0.4.2 — 2026-12-27
+
+** Documentation
+- The README's autostart material is a section of its own: which form
+  =vindauga autostart enable= installs on which session, what the installed
+  command does at login, and the quirks that leave a restore looking installed
+  and doing nothing.  niri reads no autostart directory and an XDG entry runs
+  under =niri --session= only where =xdg-desktop-autostart= is installed; a
+  generated niri config loses the =spawn-sh-at-startup= line at the next
+  regeneration; the marker comment is what =status= looks for and =disable=
+  removes; niri reads startup commands once, at startup; the systemd unit needs
+  an active =graphical-session.target= and =NIRI_SOCKET= in its environment; and
+  a restore that falls back leaves =transaction.json= for the next studio start.
+- Two troubleshooting entries answer the questions that produced that section:
+  the layout is not restored at login, and Apply followed by closing the window
+  puts the old arrangement back.
+- The man page lists the three autostart files and the same quirks.
+- The README is shorter: the duplicated feature tables, the introductory prose
+  and the paragraphs that restated the reference material are gone, and the
+  feature list, the first-Apply walkthrough and the command-line semantics each
+  say a thing once.
+
 * 0.4.1 — 2026-12-27
 
 ** Fixes

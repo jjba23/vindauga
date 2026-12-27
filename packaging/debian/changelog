@@ -1,3 +1,12 @@
+vindauga (0.4.2-1) unstable; urgency=medium
+
+  * New upstream release: documentation only.  The README and the manual page
+    now describe how login restore is installed on each session and the quirks
+    that make it look installed while nothing runs it, and the README was cut
+    back where it repeated itself.
+
+ -- Josep Bigorra <jjbigorra@gmail.com>  Sun, 27 Dec 2026 21:12:04 +0100
+
 vindauga (0.4.1-1) unstable; urgency=medium
 
   * New upstream release: the login restore works under niri.  niri reads no

@@ -233,6 +233,19 @@ The most recent twenty settled Apply transactions, with their outcome and
 layout snapshots.  It is diagnostic; a failure to write it never changes the
 displays.  Read it with
 .BR "vindauga history" .
+.TP
+.I $XDG_CONFIG_HOME/systemd/user/vindauga-restore.service
+The login restore, when a systemd user manager is present and the session
+reaches
+.BR graphical-session.target .
+.TP
+.I $XDG_CONFIG_HOME/niri/config.kdl
+Where the login restore lives in a niri session: one marked
+.B spawn-sh-at-startup
+line, because niri reads no autostart directory.
+.TP
+.I $XDG_CONFIG_HOME/autostart/vindauga-restore.desktop
+The login restore for a session that reads XDG autostart entries.
 .SH ENVIRONMENT
 .TP
 .B VINDAUGA_SCHEME_DIR
@@ -308,6 +321,28 @@ Drawing each display's own contents on the canvas is optional and requires
 .BR grim (1).
 The preview is a fresh capture every five seconds while the window is active,
 not a video stream; it is off by default.
+.PP
+Login restore has three forms, and the session decides which one runs.  A niri
+session gets a marked
+.B spawn-sh-at-startup
+line in
+.IR config.kdl ,
+because niri reads no autostart directory and
+.B niri \-\-session
+runs XDG entries only where xdg-desktop-autostart is installed.  A niri config
+that a generator rewrites loses the line; put it in the generator.  A systemd
+user unit needs an active
+.B graphical-session.target
+and
+.B NIRI_SOCKET
+in its environment.  An XDG entry runs only where the desktop reads one.
+.B vindauga autostart status
+names the installed form and its file.
+.PP
+Closing the window while the Keep/Revert countdown runs leaves the transaction
+on disk: the next window start, or
+.BR "vindauga rescue" ,
+restores the arrangement from before the Apply.
 .SH EXIT STATUS
 0 on success, 1 on a failure that has a message on standard error, and 2 for a
 command line that cannot be understood.

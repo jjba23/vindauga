@@ -16,7 +16,7 @@
 #
 
 Name:           vindauga
-Version:        0.4.1
+Version:        0.4.2
 Release:        0
 Summary:        A display configuration studio for Wayland desktops
 License:        MIT
